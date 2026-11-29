@@ -535,8 +535,8 @@ impl Page {
     /// type as they are. A web app's settings page lists fifty to seventy
     /// elements, and an assistant reads it again after every click.
     ///
-    /// `dialog`: only what is inside the open dialog, the last visible one in
-    /// the page (the one on top). A dialog has no number of its own, since it
+    /// `dialog`: only what is inside the open dialog: of the visible ones
+    /// with something in them, the one on top at its own centre. A dialog has no number of its own, since it
     /// is not something to click, so `within` could not name one; YouTube
     /// Studio's language dialog was read whole, 180 elements, to find one.
     async fn read(&mut self, max_chars: usize, within: Option<usize>, dialog: bool, filter: Option<&str>) -> anyhow::Result<Value> {
@@ -551,8 +551,22 @@ impl Page {
     const found = [];
     const visit = root => {{ for (const e of root.querySelectorAll('*')) {{ if (e.matches('dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]')) found.push(e); if (e.shadowRoot) visit(e.shadowRoot); }} }};
     visit(document);
-    const shown = found.filter(e => {{ const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden'; }});
-    return shown[shown.length - 1] || null;
+    // Shown and holding something: a component library can keep an empty
+    // dialog shell on screen, sized, after the real one (YouTube Studio's
+    // ytcp-dialog beside a language's dialog), and "the last one shown"
+    // was that shell, read as empty.
+    const shown = found.filter(e => {{ const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && (e.innerText || '').trim() !== ''; }});
+    // Of those, the one a click at its centre would reach: that is the one on
+    // top, whatever the document order says.
+    const reaches = e => {{
+      const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      let n = document.elementFromPoint(x, y);
+      while (n && n.shadowRoot) {{ const m = n.shadowRoot.elementFromPoint(x, y); if (!m || m === n) break; n = m; }}
+      for (; n; n = n.parentNode || n.host) if (n === e) return true;
+      return false;
+    }};
+    const top = shown.filter(reaches);
+    return top[top.length - 1] || shown[shown.length - 1] || null;
   }};
   const scope = {dialog} ? topDialog() : within === null ? null : els[within];
   if ({dialog} && !scope) throw new Error('no dialog is open on the page now');
@@ -1161,6 +1175,7 @@ mod tests {
 <x-uploader></x-uploader>
 <button id=thumb onclick="const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => { document.title = 'thumb ' + i.files[0].name; }; i.click();">Miniatura: Adicionar</button>
 <div role=dialog id=danger><x-check>Entendo que a exclusão é permanente</x-check><div class=row><div tabindex=0 aria-checked=false style="width:16px;height:16px;border:1px solid" onclick="this.setAttribute('aria-checked','true')"></div><span>Também apagar os comentários</span></div></div>
+<div role=dialog id=shell style="position:fixed;right:0;bottom:0;width:40px;height:40px;pointer-events:none"></div>
 <script>
 customElements.define('x-check', class extends HTMLElement { connectedCallback() {
   const r = this.attachShadow({ mode: 'open' });
@@ -1377,7 +1392,8 @@ document.addEventListener('keydown', e => { document.body.dataset.keys = (docume
             let note = r["note"].as_str().unwrap_or_default();
             assert!(note.contains("inside element 0 (input \"Nome\")"), "{r}");
 
-            // The open dialog on its own: the one on top, the last shown.
+            // The open dialog on its own: the one on top, not the empty shell
+            // shown after it.
             let r = go("page.read", json!({ "dialog": true })).await?;
             let labels: Vec<String> = r["elements"].as_array().unwrap().iter().map(|e| format!("{}{}", e["label"].as_str().unwrap(), e["near"].as_str().unwrap_or(""))).collect();
             assert!(labels.iter().any(|l| l.contains("permanente")) && !labels.iter().any(|l| l == "Salvar"), "{labels:?}");
