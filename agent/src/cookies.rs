@@ -46,6 +46,11 @@ use tokio_tungstenite::tungstenite::Message;
 pub struct Cdp {
     socket: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
     next_id: u64,
+    /// Events asked for with `keep`, held until `event` takes them. Only
+    /// those: everything else is skipped as before, so a connection that
+    /// asks for nothing holds nothing.
+    keep: Vec<&'static str>,
+    kept: Vec<serde_json::Value>,
 }
 
 impl Cdp {
@@ -59,7 +64,7 @@ impl Cdp {
             anyhow::bail!("refusing to open a CDP connection to {ws_endpoint:?}: not loopback");
         }
         let (socket, _) = tokio_tungstenite::connect_async(ws_endpoint).await?;
-        Ok(Self { socket, next_id: 1 })
+        Ok(Self { socket, next_id: 1, keep: Vec::new(), kept: Vec::new() })
     }
 
     /// One command, one reply.
@@ -107,12 +112,55 @@ impl Cdp {
             };
             let value: serde_json::Value = serde_json::from_str(&text)?;
             if value.get("id").and_then(|v| v.as_u64()) != Some(id) {
+                self.hold(value);
                 continue;
             }
             if let Some(error) = value.get("error") {
                 anyhow::bail!("{method} failed: {error}");
             }
             return Ok(value.get("result").cloned().unwrap_or(serde_json::Value::Null));
+        }
+    }
+}
+
+impl Cdp {
+    /// Hold events of this method from now on. An event can arrive while a
+    /// command is still waiting for its reply (a click's file chooser opens
+    /// before Input.dispatchMouseEvent answers), and is lost if nobody kept it.
+    pub fn keep(&mut self, method: &'static str) {
+        self.keep.push(method);
+    }
+
+    fn hold(&mut self, value: serde_json::Value) {
+        let method = value.get("method").and_then(|m| m.as_str()).unwrap_or_default();
+        if self.keep.contains(&method) {
+            self.kept.push(value);
+        }
+    }
+
+    /// The first kept event of `method` in `session`, waiting up to `within`
+    /// for one. Its params, or None if none came.
+    pub async fn event(
+        &mut self,
+        session: Option<&str>,
+        method: &str,
+        within: std::time::Duration,
+    ) -> Option<serde_json::Value> {
+        let ours = |v: &serde_json::Value| {
+            v.get("method").and_then(|m| m.as_str()) == Some(method)
+                && v.get("sessionId").and_then(|s| s.as_str()) == session
+        };
+        let deadline = tokio::time::Instant::now() + within;
+        loop {
+            if let Some(i) = self.kept.iter().position(ours) {
+                return self.kept.remove(i).get("params").cloned();
+            }
+            let frame = tokio::time::timeout_at(deadline, self.socket.next()).await.ok()??;
+            if let Ok(Message::Text(t)) = frame {
+                if let Ok(value) = serde_json::from_str(&t) {
+                    self.hold(value);
+                }
+            }
         }
     }
 }
