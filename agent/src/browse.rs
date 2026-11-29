@@ -486,6 +486,10 @@ impl Page {
                 .or_else(|| e.get("text"))
                 .and_then(Value::as_str)
                 .unwrap_or("the script failed");
+            // The description carries the script's stack after the message
+            // ("at <anonymous>:29:29"): lines about our own script, of no use
+            // to whoever reads why it failed.
+            let text = text.lines().next().unwrap_or(text).trim_start_matches("Error: ");
             anyhow::bail!("{text}");
         }
         Ok(r.pointer("/result/value").cloned().unwrap_or(Value::Null))
@@ -1378,6 +1382,8 @@ document.addEventListener('keydown', e => { document.body.dataset.keys = (docume
             let labels: Vec<String> = r["elements"].as_array().unwrap().iter().map(|e| format!("{}{}", e["label"].as_str().unwrap(), e["near"].as_str().unwrap_or(""))).collect();
             assert!(labels.iter().any(|l| l.contains("permanente")) && !labels.iter().any(|l| l == "Salvar"), "{labels:?}");
             assert!(go("page.read", json!({ "dialog": true, "within": 1 })).await.is_err());
+            let err = go("page.read", json!({ "within": 9999 })).await.unwrap_err();
+            assert_eq!(format!("{err:#}"), "there is no element 9999 on the page now; read_page again, the page may have changed");
 
             // A button that makes its input when pressed, as YouTube Studio's
             // localized thumbnail does: no file_inputs entry to aim at, so the
