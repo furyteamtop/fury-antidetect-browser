@@ -277,9 +277,10 @@ impl Chord {
 /// What an assistant asks to upload comes from a model, and a model can be
 /// talked into things by the page it is reading. So the tool reaches only
 /// what a person keeps as their own documents: files under the home folder,
-/// never inside a hidden folder (.ssh, .aws, .config, ...), never under
-/// ~/Library on macOS or AppData on Windows (other applications' data,
-/// browsers' cookies among it), and never Fury's own directory. The path is
+/// never a hidden file or one inside a hidden folder (.ssh, .aws, .netrc,
+/// ...), never under ~/Library on macOS or AppData on Windows (other
+/// applications' data, browsers' cookies among it), and never Fury's own
+/// directory. The path is
 /// resolved first, so a link cannot point out of those bounds.
 fn upload_paths(params: &Value) -> anyhow::Result<Vec<std::path::PathBuf>> {
     let mut raw: Vec<&str> = Vec::new();
@@ -325,8 +326,7 @@ fn allowed_upload(
     if real.starts_with(fury) {
         anyhow::bail!("{path:?}: Fury's own files cannot be uploaded");
     }
-    let mut parts = rest.components().map(|c| c.as_os_str().to_string_lossy().to_string());
-    let first = parts.next().unwrap_or_default();
+    let first = rest.components().next().map(|c| c.as_os_str().to_string_lossy().to_string()).unwrap_or_default();
     let refused_root = if cfg!(target_os = "macos") {
         first == "Library"
     } else if cfg!(windows) {
@@ -334,12 +334,12 @@ fn allowed_upload(
     } else {
         false
     };
-    let dirs: Vec<String> = rest
-        .parent()
-        .map(|p| p.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect())
-        .unwrap_or_default();
-    if refused_root || dirs.iter().any(|d| d.starts_with('.')) {
-        anyhow::bail!("{path:?}: files in hidden or application folders cannot be uploaded");
+    // The file's own name counts too: the secrets kept straight in the home
+    // folder are dot files, not folders (.netrc, .git-credentials, .pgpass,
+    // .zsh_history), and a page could ask for one by name.
+    let hidden = rest.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
+    if refused_root || hidden {
+        anyhow::bail!("{path:?}: hidden files and files in hidden or application folders cannot be uploaded");
     }
     Ok(real)
 }
@@ -1007,7 +1007,8 @@ mod tests {
             std::fs::create_dir_all(home.join(d)).unwrap();
         }
         for f in ["Movies/ep1.mp4", ".ssh/id_ed25519", "Projects/.git/config", "Library/Cookies/c.db",
-                  "AppData/Local/x.db", "FuryData/fury.db", ".hidden-file.mp4"] {
+                  "AppData/Local/x.db", "FuryData/fury.db", ".hidden-file.mp4", ".netrc",
+                  "Movies/.git-credentials"] {
             std::fs::write(home.join(f), b"x").unwrap();
         }
         std::fs::write(root.join("outside.txt"), b"x").unwrap();
@@ -1016,9 +1017,11 @@ mod tests {
         let ok = |p: &str| allowed_upload(&home.join(p).to_string_lossy(), &home, &fury);
 
         assert!(ok("Movies/ep1.mp4").is_ok());
-        // A file whose own name starts with a dot is the person's, in a folder
-        // they can see; only hidden folders are refused.
-        assert!(ok(".hidden-file.mp4").is_ok());
+        // A dot file is refused like a hidden folder: ~/.netrc and
+        // ~/.git-credentials sit straight in the home folder.
+        assert!(ok(".hidden-file.mp4").is_err());
+        assert!(ok(".netrc").is_err());
+        assert!(ok("Movies/.git-credentials").is_err());
         assert!(ok(".ssh/id_ed25519").is_err());
         assert!(ok("Projects/.git/config").is_err());
         assert!(ok("FuryData/fury.db").is_err());
