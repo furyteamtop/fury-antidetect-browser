@@ -1060,7 +1060,7 @@ mod tests {
 
         let core = std::env::var("FURY_TEST_CORE").expect("FURY_TEST_CORE: path to a Chromium binary");
         const PAGE: &str = r##"<!doctype html><meta charset=utf-8><title>settings</title>
-<style>body{margin:0;font:16px sans-serif} #panel{height:120px;overflow:auto;border:1px solid} #spacer{height:600px}</style>
+<style>body{margin:0;font:16px sans-serif} #panel{height:120px;overflow:auto;overscroll-behavior:contain;border:1px solid} #spacer{height:600px}</style>
 <input id=name aria-label="Nome" value="Ray Charlie">
 <input id=pw type=password aria-label="Senha" value="hunter2">
 <x-radio-group></x-radio-group>
@@ -1166,7 +1166,21 @@ document.addEventListener('keydown', e => { document.body.dataset.keys = (docume
             // click at a point of it lands on what the picture shows there.
             let shot = go("page.screenshot", json!({})).await?;
             let width = shot["width"].as_f64().unwrap();
-            assert!((990.0..=1000.0).contains(&width), "CSS width, not device pixels: {width}");
+            // The page's own width, not a number: --window-size is in DIPs on
+            // macOS and in device pixels on Windows, where a 1000 px window at
+            // scale 2 is a page about 494 CSS px wide (box, 29.11.2026).
+            let mut pg = super::Page::attach(&ws).await?;
+            let css = pg.eval("document.documentElement.clientWidth").await?.as_f64().unwrap();
+            pg.detach().await;
+            assert!((width - css).abs() <= 1.0, "CSS width {css}, screenshot says {width}");
+            // And the picture really is that many pixels wide, not twice that.
+            let jpeg = {
+                use base64::Engine;
+                base64::engine::general_purpose::STANDARD.decode(shot["image"]["data"].as_str().unwrap()).unwrap()
+            };
+            let sof = jpeg.windows(2).position(|w| w[0] == 0xFF && (0xC0..=0xC2).contains(&w[1])).expect("a JPEG frame header");
+            let pixels = f64::from(u16::from_be_bytes([jpeg[sof + 7], jpeg[sof + 8]]));
+            assert!((pixels - width).abs() <= 1.0, "picture {pixels} px wide for a {width} px page");
             let r = go("page.read", json!({ "filter": "Não" })).await?;
             let n = r["elements"][0]["n"].as_u64().unwrap();
             let at = go("page.click", json!({ "element": n })).await?; // brings it into view
@@ -1221,6 +1235,11 @@ document.addEventListener('keydown', e => { document.body.dataset.keys = (docume
             assert_eq!(r["moved"], true);
             let r = go("page.scroll", json!({ "x": px, "y": py, "dy": 5000 })).await?;
             assert_eq!(r["moved"], true);
+            // The panel does not hand the wheel on to the page at its end
+            // (overscroll-behavior above): on a short page, as on the Windows
+            // box's small screen, the page would scroll instead, and `moved`
+            // would rightly say so (measured 29.11.2026: panel at 501.5 of
+            // 502, page moved 198.5).
             let r = go("page.scroll", json!({ "x": px, "y": py, "dy": 5000 })).await?;
             assert_eq!(r["moved"], false, "at the end");
             let _ = deep;
