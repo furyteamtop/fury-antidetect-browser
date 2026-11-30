@@ -928,6 +928,12 @@ impl Page {
                 Err(anyhow::anyhow!("this file dialog takes one file, not {}", files.len()))
             }
             Some(c) => {
+                // Nobody picks a file in the system dialog within milliseconds
+                // of the click, and the page sees how long it took: the files
+                // came 2 ms after mousedown when given at once (measured on the
+                // Windows box, 30.11.2026). A person's pick takes seconds.
+                let pick = 1000 + (rand::random::<f64>() * 2000.0) as u64;
+                tokio::time::sleep(Duration::from_millis(pick)).await;
                 let paths: Vec<String> = files.iter().map(|p| p.to_string_lossy().to_string()).collect();
                 self.call("DOM.setFileInputFiles", json!({ "files": paths, "backendNodeId": c.get("backendNodeId") }))
                     .await
@@ -1408,8 +1414,10 @@ document.addEventListener('keydown', e => { document.body.dataset.keys = (docume
             let r = go("page.read", json!({ "filter": "Miniatura" })).await?;
             let thumb = r["elements"][0]["n"].clone();
             assert!(r["file_inputs"].as_array().unwrap().iter().all(|f| f["accept"] != "image/*"), "{r}");
+            let picking = std::time::Instant::now();
             let r = go("page.upload", json!({ "path": clip.to_string_lossy(), "element": thumb })).await?;
             assert_eq!(r["title"], "thumb clip.mp4", "{r}");
+            assert!(picking.elapsed() >= std::time::Duration::from_secs(1), "the pick took {:?}", picking.elapsed());
             let salvar = go("page.read", json!({ "filter": "Salvar" })).await?["elements"][0]["n"].clone();
             let err = go("page.upload", json!({ "path": clip.to_string_lossy(), "element": salvar })).await.unwrap_err();
             assert!(format!("{err:#}").contains("opened no file dialog"), "{err:#}");
