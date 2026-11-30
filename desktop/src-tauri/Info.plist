@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged by the Tauri bundler into the app's Info.plist. macOS shows these in
+  the prompt it raises for Fury when a profile's site asks for the microphone
+  or the camera; without them it raises no prompt at all. Why the APPLICATION
+  is asked and not the core: see Entitlements.plist.
+-->
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Profiles opened from Fury use the microphone when a website asks for it, for calls and voice input.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Profiles opened from Fury use the camera when a website asks for it, for video calls.</string>
+</dict>
+</plist>

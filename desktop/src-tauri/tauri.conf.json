@@ -44,7 +44,8 @@
     "shortDescription": "Anti-detect browser for teams",
     "longDescription": "Self-hosted anti-detect browser with projects, per-project access grants and a shared profile lock.",
     "macOS": {
-      "minimumSystemVersion": "10.15"
+      "minimumSystemVersion": "10.15",
+      "entitlements": "./Entitlements.plist"
     },
     "externalBin": [
       "binaries/fury-agent"

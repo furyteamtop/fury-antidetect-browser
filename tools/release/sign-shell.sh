@@ -185,6 +185,31 @@ else
 fi
 
 echo
+echo "== microphone and camera"
+# The core asks for them, macOS answers by this application (see
+# desktop/src-tauri/Entitlements.plist). A bundle without the entitlement or
+# the usage string signs, notarises and launches fine, and every profile's
+# getUserMedia then hangs with no prompt: measured on a tester's Mac 30.11.2026.
+# Captured before grep for the same SIGPIPE reason as the check above.
+ents="$(codesign -d --entitlements - --xml "$app" 2>/dev/null || true)"
+plist="$app/Contents/Info.plist"
+for key in com.apple.security.device.audio-input com.apple.security.device.camera; do
+  if ! printf '%s' "$ents" | grep -q "$key"; then
+    echo "!! entitlement $key is missing from $app" >&2
+    echo "   bundle.macOS.entitlements in tauri.conf.json should name Entitlements.plist." >&2
+    exit 1
+  fi
+done
+for key in NSMicrophoneUsageDescription NSCameraUsageDescription; do
+  if ! /usr/libexec/PlistBuddy -c "Print :$key" "$plist" >/dev/null 2>&1; then
+    echo "!! $key is missing from $plist" >&2
+    echo "   desktop/src-tauri/Info.plist is where the bundler merges it from." >&2
+    exit 1
+  fi
+done
+echo "   audio-input, camera, both usage strings"
+
+echo
 echo "== Gatekeeper assessment"
 # What a machine that has never seen this bundle will say. `codesign --verify`
 # passing and this failing is the normal shape of signed-but-not-notarised, and

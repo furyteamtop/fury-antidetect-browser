@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The browser asks for the microphone and the camera, and macOS answers by
+  THIS application, not by the core. The core is started desktop -> fury-agent
+  -> core with a plain spawn, and TCC attributes a child's access to the
+  application responsible for it. The core carries both entitlements already
+  (Chromium's signing pipeline gives them); without them here, a hardened
+  runtime app never gets the prompt, getUserMedia hangs with no answer, and
+  "Fury" never appears in Privacy & Security > Microphone.
+
+  Measured 30.11.2026 on a tester's Mac: Claude voice mode stuck on "Still
+  connecting", webrtc-internals showed the getUserMedia request pending for
+  42 s with no track and no error, 0 RTP packets sent; Fury absent from the
+  Microphone list, no prompt ever seen. Stock Chrome on the same Mac works.
+
+  The usage strings the prompt shows are in Info.plist beside this file.
+  Location is not here: patch 0082 answers geolocation from the persona, the
+  core never asks CoreLocation.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+  <key>com.apple.security.device.camera</key>
+  <true/>
+</dict>
+</plist>
