@@ -122,8 +122,12 @@ pub async fn dispatch(method: &str, ws: &str, params: &Value, background: bool) 
                 .map(|n| (n as usize).min(MAX_TEXT))
                 .unwrap_or(DEFAULT_TEXT);
             let within = params.get("within").and_then(Value::as_u64).map(|n| n as usize);
+            let dialog = params.get("dialog").and_then(Value::as_bool).unwrap_or(false);
+            if dialog && within.is_some() {
+                anyhow::bail!("within names an element and dialog the open dialog; give one of the two");
+            }
             let filter = params.get("filter").and_then(Value::as_str).map(str::trim).filter(|f| !f.is_empty());
-            page.read(max, within, filter).await
+            page.read(max, within, dialog, filter).await
         }
         "page.click" => match point(params)? {
             Some((x, y)) => page.click_point(x, y).await,
@@ -151,7 +155,17 @@ pub async fn dispatch(method: &str, ws: &str, params: &Value, background: bool) 
         "page.upload" => {
             let files = upload_paths(params)?;
             let input = params.get("input").and_then(Value::as_u64).map(|n| n as usize);
-            page.upload(input, &files).await
+            let opener = match (point(params)?, params.get("element").and_then(Value::as_u64)) {
+                (Some(_), Some(_)) => anyhow::bail!("give the button that opens the file dialog as element or as x,y, not both"),
+                (Some((x, y)), None) => Some(Opener::Point(x, y)),
+                (None, Some(n)) => Some(Opener::Element(n as usize)),
+                (None, None) => None,
+            };
+            match opener {
+                Some(_) if input.is_some() => anyhow::bail!("input names a file input and element or x,y a button that opens one; give one of the two"),
+                Some(opener) => page.upload_through(opener, &files).await,
+                None => page.upload(input, &files).await,
+            }
         }
         "page.screenshot" => page.screenshot().await,
         other => anyhow::bail!("no page method {other:?}"),
@@ -368,6 +382,12 @@ pub fn normalise(url: &str) -> anyhow::Result<String> {
     Ok(full)
 }
 
+/// What opens a page's file dialog when clicked.
+enum Opener {
+    Element(usize),
+    Point(f64, f64),
+}
+
 struct Page {
     cdp: Cdp,
     session: String,
@@ -466,6 +486,10 @@ impl Page {
                 .or_else(|| e.get("text"))
                 .and_then(Value::as_str)
                 .unwrap_or("the script failed");
+            // The description carries the script's stack after the message
+            // ("at <anonymous>:29:29"): lines about our own script, of no use
+            // to whoever reads why it failed.
+            let text = text.lines().next().unwrap_or(text).trim_start_matches("Error: ");
             anyhow::bail!("{text}");
         }
         Ok(r.pointer("/result/value").cloned().unwrap_or(Value::Null))
@@ -510,7 +534,12 @@ impl Page {
     /// Either way the numbers stay the page's own, so they work with click and
     /// type as they are. A web app's settings page lists fifty to seventy
     /// elements, and an assistant reads it again after every click.
-    async fn read(&mut self, max_chars: usize, within: Option<usize>, filter: Option<&str>) -> anyhow::Result<Value> {
+    ///
+    /// `dialog`: only what is inside the open dialog: of the visible ones
+    /// with something in them, the one on top at its own centre. A dialog has no number of its own, since it
+    /// is not something to click, so `within` could not name one; YouTube
+    /// Studio's language dialog was read whole, 180 elements, to find one.
+    async fn read(&mut self, max_chars: usize, within: Option<usize>, dialog: bool, filter: Option<&str>) -> anyhow::Result<Value> {
         let within = within.map_or("null".to_string(), |n| n.to_string());
         let filter = serde_json::to_string(&filter.map(str::to_lowercase))?;
         let script = format!(
@@ -518,7 +547,29 @@ impl Page {
   const els = {ELEMENTS};
   const within = {within};
   const filter = {filter};
-  const scope = within === null ? null : els[within];
+  const topDialog = () => {{
+    const found = [];
+    const visit = root => {{ for (const e of root.querySelectorAll('*')) {{ if (e.matches('dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]')) found.push(e); if (e.shadowRoot) visit(e.shadowRoot); }} }};
+    visit(document);
+    // Shown and holding something: a component library can keep an empty
+    // dialog shell on screen, sized, after the real one (YouTube Studio's
+    // ytcp-dialog beside a language's dialog), and "the last one shown"
+    // was that shell, read as empty.
+    const shown = found.filter(e => {{ const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && (e.innerText || '').trim() !== ''; }});
+    // Of those, the one a click at its centre would reach: that is the one on
+    // top, whatever the document order says.
+    const reaches = e => {{
+      const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      let n = document.elementFromPoint(x, y);
+      while (n && n.shadowRoot) {{ const m = n.shadowRoot.elementFromPoint(x, y); if (!m || m === n) break; n = m; }}
+      for (; n; n = n.parentNode || n.host) if (n === e) return true;
+      return false;
+    }};
+    const top = shown.filter(reaches);
+    return top[top.length - 1] || shown[shown.length - 1] || null;
+  }};
+  const scope = {dialog} ? topDialog() : within === null ? null : els[within];
+  if ({dialog} && !scope) throw new Error('no dialog is open on the page now');
   if (within !== null && !scope) throw new Error('there is no element ' + within + ' on the page now; read_page again, the page may have changed');
   const inside = (e, c) => {{ for (let n = e.parentNode || e.host; n; n = n.parentNode || n.host) if (n === c) return true; return false; }};
   const byId = e => {{ const ids = (e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean); const root = e.getRootNode(); return ids.map(id => {{ const t = root.getElementById ? root.getElementById(id) : document.getElementById(id); return t ? t.innerText : ''; }}).join(' '); }};
@@ -574,7 +625,7 @@ impl Page {
   }};
   // An empty list on its own reads as "the page has none"; say what was asked
   // of which element, so a wrong number is seen as one.
-  if (!picked.length && (scope || filter)) out.note = 'no element' + (filter ? ' whose label or nearby text contains "' + filter + '"' : '') + (scope ? ' inside element ' + within + ' (' + scope.tagName.toLowerCase() + (label(scope) ? ' "' + label(scope) + '"' : '') + ')' : '') + '; read_page with neither gives the numbers';
+  if (!picked.length && (scope || filter)) out.note = 'no element' + (filter ? ' whose label or nearby text contains "' + filter + '"' : '') + (scope ? ' inside ' + ({dialog} ? 'the dialog' : 'element ' + within) + ' (' + scope.tagName.toLowerCase() + (label(scope) ? ' "' + label(scope) + '"' : '') + ')' : '') + '; read_page with neither gives the numbers';
   if (files.length) out.file_inputs = files.map((e, i) => {{
     const o = {{ input: i, label: (e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || e.getAttribute('name') || e.id || (e.getRootNode().host ? e.getRootNode().host.tagName.toLowerCase() : '')).trim().slice(0, 100) }};
     if (e.accept) o.accept = e.accept;
@@ -627,13 +678,19 @@ impl Page {
     /// A click at a point of the screenshot, for what no read lists: a
     /// control drawn on a canvas, a component with no role, a spot on a map.
     async fn click_point(&mut self, x: f64, y: f64) -> anyhow::Result<Value> {
+        self.inside_page(x, y).await?;
+        self.click_at(x, y).await?;
+        self.settle(Duration::from_secs(10)).await;
+        Ok(self.where_am_i().await)
+    }
+
+    /// A point of the screenshot is on the page as it is now.
+    async fn inside_page(&mut self, x: f64, y: f64) -> anyhow::Result<()> {
         let (w, h) = self.viewport().await?;
         if x >= w || y >= h {
             anyhow::bail!("({x}, {y}) is outside the page, which is {w}x{h}: take a screenshot again");
         }
-        self.click_at(x, y).await?;
-        self.settle(Duration::from_secs(10)).await;
-        Ok(self.where_am_i().await)
+        Ok(())
     }
 
     /// The visible part of the page, in CSS pixels, and where it sits on the
@@ -834,6 +891,54 @@ impl Page {
             .await;
         let _ = self.call("Runtime.releaseObject", json!({ "objectId": object })).await;
         r?;
+        let mut out = self.where_am_i().await;
+        out["uploaded"] = json!(paths);
+        Ok(out)
+    }
+
+    /// Files through the page's own file dialog: click what opens it, catch
+    /// the dialog before it is shown, and give the files to the input that
+    /// asked. For a page whose input only exists, or only listens, from the
+    /// moment its button is pressed. YouTube Studio's localized thumbnail
+    /// ("Thumbnail: Add" in a language's dialog, 29.11.2026) took files put
+    /// straight into its input, said nothing and showed nothing; through its
+    /// button and the chooser it showed the picture and lit "Update".
+    ///
+    /// Page.enable is on for this call only: without it the chooser event
+    /// never came (measured on core 158, in the test below). Runtime.enable,
+    /// the one pages can notice, stays off as everywhere here. Interception
+    /// is turned off again before returning, so a dialog the page opens
+    /// later, for the person, opens as usual.
+    async fn upload_through(&mut self, opener: Opener, files: &[std::path::PathBuf]) -> anyhow::Result<Value> {
+        let (x, y) = match opener {
+            Opener::Element(n) => self.locate(n).await?,
+            Opener::Point(x, y) => {
+                self.inside_page(x, y).await?;
+                (x, y)
+            }
+        };
+        self.cdp.keep("Page.fileChooserOpened");
+        self.call("Page.enable", json!({})).await?;
+        self.call("Page.setInterceptFileChooserDialog", json!({ "enabled": true })).await?;
+        self.click_at(x, y).await?;
+        let chooser = self.cdp.event(Some(&self.session), "Page.fileChooserOpened", Duration::from_secs(5)).await;
+        let r = match chooser {
+            None => Err(anyhow::anyhow!("the click opened no file dialog; read_page or a screenshot shows what it did")),
+            Some(c) if files.len() > 1 && c.get("mode").and_then(Value::as_str) != Some("selectMultiple") => {
+                Err(anyhow::anyhow!("this file dialog takes one file, not {}", files.len()))
+            }
+            Some(c) => {
+                let paths: Vec<String> = files.iter().map(|p| p.to_string_lossy().to_string()).collect();
+                self.call("DOM.setFileInputFiles", json!({ "files": paths, "backendNodeId": c.get("backendNodeId") }))
+                    .await
+                    .map(|_| paths)
+            }
+        };
+        let _ = self.call("Page.setInterceptFileChooserDialog", json!({ "enabled": false })).await;
+        let _ = self.call("Page.disable", json!({})).await;
+        let paths = r?;
+        // What the page does with the files, a preview or an upload, starts now.
+        tokio::time::sleep(Duration::from_millis(500)).await;
         let mut out = self.where_am_i().await;
         out["uploaded"] = json!(paths);
         Ok(out)
@@ -1068,7 +1173,9 @@ mod tests {
 <div id=dialog role=dialog><button>Cancelar</button><button>Salvar</button></div>
 <nav id=nav style="height:200px;overflow:auto;scroll-behavior:smooth;border:1px solid"><div style="height:150px">menu</div><div role=button style="height:40px" onclick="document.body.dataset.opened='settings'">Configurações</div><div role=button style="height:40px" onclick="document.body.dataset.opened='feedback'">Enviar feedback</div><div style="height:300px"></div></nav>
 <x-uploader></x-uploader>
+<button id=thumb onclick="const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => { document.title = 'thumb ' + i.files[0].name; }; i.click();">Miniatura: Adicionar</button>
 <div role=dialog id=danger><x-check>Entendo que a exclusão é permanente</x-check><div class=row><div tabindex=0 aria-checked=false style="width:16px;height:16px;border:1px solid" onclick="this.setAttribute('aria-checked','true')"></div><span>Também apagar os comentários</span></div></div>
+<div role=dialog id=shell style="position:fixed;right:0;bottom:0;width:40px;height:40px;pointer-events:none"></div>
 <script>
 customElements.define('x-check', class extends HTMLElement { connectedCallback() {
   const r = this.attachShadow({ mode: 'open' });
@@ -1284,6 +1391,29 @@ document.addEventListener('keydown', e => { document.body.dataset.keys = (docume
             assert_eq!(r["elements_total"], 0);
             let note = r["note"].as_str().unwrap_or_default();
             assert!(note.contains("inside element 0 (input \"Nome\")"), "{r}");
+
+            // The open dialog on its own: the one on top, not the empty shell
+            // shown after it.
+            let r = go("page.read", json!({ "dialog": true })).await?;
+            let labels: Vec<String> = r["elements"].as_array().unwrap().iter().map(|e| format!("{}{}", e["label"].as_str().unwrap(), e["near"].as_str().unwrap_or(""))).collect();
+            assert!(labels.iter().any(|l| l.contains("permanente")) && !labels.iter().any(|l| l == "Salvar"), "{labels:?}");
+            assert!(go("page.read", json!({ "dialog": true, "within": 1 })).await.is_err());
+            let err = go("page.read", json!({ "within": 9999 })).await.unwrap_err();
+            assert_eq!(format!("{err:#}"), "there is no element 9999 on the page now; read_page again, the page may have changed");
+
+            // A button that makes its input when pressed, as YouTube Studio's
+            // localized thumbnail does: no file_inputs entry to aim at, so the
+            // files go through the dialog the click opens, caught before it
+            // shows. Without Page.enable this failed: no chooser event came.
+            let r = go("page.read", json!({ "filter": "Miniatura" })).await?;
+            let thumb = r["elements"][0]["n"].clone();
+            assert!(r["file_inputs"].as_array().unwrap().iter().all(|f| f["accept"] != "image/*"), "{r}");
+            let r = go("page.upload", json!({ "path": clip.to_string_lossy(), "element": thumb })).await?;
+            assert_eq!(r["title"], "thumb clip.mp4", "{r}");
+            let salvar = go("page.read", json!({ "filter": "Salvar" })).await?["elements"][0]["n"].clone();
+            let err = go("page.upload", json!({ "path": clip.to_string_lossy(), "element": salvar })).await.unwrap_err();
+            assert!(format!("{err:#}").contains("opened no file dialog"), "{err:#}");
+            assert!(go("page.upload", json!({ "path": clip.to_string_lossy(), "element": thumb, "input": 0 })).await.is_err());
 
             // A file into a hidden input inside a shadow root.
             let r = go("page.upload", json!({ "path": clip.to_string_lossy() })).await?;

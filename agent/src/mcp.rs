@@ -175,11 +175,12 @@ const TOOLS: &[Tool] = &[
                       links, buttons, fields, radio buttons, drop-downs and options, with their state (checked, \
                       selected, expanded, value). Use the numbers with fury_click, fury_type and fury_scroll. \
                       File inputs come in a list of their own, file_inputs, for fury_upload. To read less, pass \
-                      within (only inside element N, e.g. an open dialog) or filter (only elements whose label \
-                      contains this text); the numbers stay the same either way.",
+                      dialog (only inside the open dialog), within (only inside element N) or filter (only \
+                      elements whose label contains this text); the numbers stay the same either way.",
         schema: || json!({ "type": "object", "properties": {
             "profile": profile_arg(),
             "max_chars": { "type": "integer", "description": "Text to return, default 8000, at most 100000" },
+            "dialog": { "type": "boolean", "description": "Only the text and elements inside the open dialog (the one on top)" },
             "within": { "type": "integer", "description": "Only the text and elements inside element N" },
             "filter": { "type": "string", "description": "Only elements whose label, or the text beside a nameless control (`near`), contains this text (any case)" },
         }, "required": ["profile"] }),
@@ -239,13 +240,19 @@ const TOOLS: &[Tool] = &[
         name: "fury_upload",
         description: "Give files to a file input on the page, as choosing them in the system's file dialog would, \
                       with no dialog and no size limit. Open the page's upload dialog first; fury_read_page lists \
-                      the inputs under file_inputs. Only files in the person's home folder can be sent, not in \
-                      hidden or application folders. Ask the person before uploading anything they did not name.",
+                      the inputs under file_inputs. If the page shows nothing after that, pass the button that \
+                      opens the file dialog instead (element, or x,y of the screenshot): it is clicked, the \
+                      system dialog is caught before it shows, and the files go to the input the page asked \
+                      for. Only files in the person's home folder can be sent, not in hidden or application \
+                      folders. Ask the person before uploading anything they did not name.",
         schema: || json!({ "type": "object", "properties": {
             "profile": profile_arg(),
             "path": { "type": "string", "description": "Full path of the file" },
             "paths": { "type": "array", "items": { "type": "string" }, "description": "Or several, for an input that takes several" },
             "input": { "type": "integer", "description": "Which file input, from file_inputs; not needed when there is one" },
+            "element": { "type": "integer", "description": "Or the button that opens the file dialog, from fury_read_page" },
+            "x": { "type": "number", "description": "Or that button as a point of the screenshot: pixels from the left" },
+            "y": { "type": "number", "description": "and pixels from its top" },
         }, "required": ["profile"] }),
     },
     Tool {
@@ -529,6 +536,9 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
                     p[key] = json!(n);
                 }
             }
+            if args.get("dialog").and_then(Value::as_bool) == Some(true) {
+                p["dialog"] = json!(true);
+            }
             if let Some(f) = s(args, "filter") {
                 p["filter"] = json!(f);
             }
@@ -596,8 +606,15 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             if p.get("path").is_none() && p.get("paths").is_none() {
                 anyhow::bail!("path is required: the full path of the file");
             }
-            if let Some(n) = args.get("input").and_then(Value::as_u64) {
-                p["input"] = json!(n);
+            for key in ["input", "element"] {
+                if let Some(n) = args.get(key).and_then(Value::as_u64) {
+                    p[key] = json!(n);
+                }
+            }
+            for key in ["x", "y"] {
+                if let Some(n) = args.get(key).and_then(Value::as_f64) {
+                    p[key] = json!(n);
+                }
             }
             Ok(text(&backend("page.upload", p).await?))
         }
@@ -1109,5 +1126,19 @@ mod tests {
         assert_eq!((seen[2].1["within"].as_u64(), seen[2].1["filter"].as_str()), (Some(12), Some("Brasil")));
         assert_eq!(seen[3].1["path"], "/Users/me/Movies/ep1.mp4");
         assert_eq!(seen[3].1["input"], 1);
+    }
+
+    #[tokio::test]
+    async fn an_upload_can_go_through_the_button_and_a_read_through_the_dialog() {
+        let (b, seen) = recorder();
+        call(&*b, "fury_upload", json!({ "profile": "p1", "path": "/Users/me/thumb.jpg", "element": 30 })).await;
+        call(&*b, "fury_upload", json!({ "profile": "p1", "path": "/Users/me/thumb.jpg", "x": 677.5, "y": 585 })).await;
+        call(&*b, "fury_read_page", json!({ "profile": "p1", "dialog": true, "filter": "Adicionar" })).await;
+        call(&*b, "fury_read_page", json!({ "profile": "p1", "dialog": false })).await;
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[0].1["element"], 30);
+        assert_eq!((seen[1].1["x"].as_f64(), seen[1].1["y"].as_f64()), (Some(677.5), Some(585.0)));
+        assert_eq!(seen[2].1["dialog"], true);
+        assert!(seen[3].1.get("dialog").is_none(), "{:?}", seen[3].1);
     }
 }
