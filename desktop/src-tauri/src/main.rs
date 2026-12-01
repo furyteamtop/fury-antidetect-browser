@@ -15,6 +15,7 @@
 
 mod agent;
 mod assistants;
+mod broker;
 mod commands;
 mod crypto;
 mod session;
@@ -102,6 +103,9 @@ fn main() {
                 org_key: Default::default(),
                 recovery: Default::default(),
             });
+            // Team profiles for an AI assistant; answers only while the
+            // person has allowed it. See broker.rs.
+            tauri::async_runtime::spawn(broker::serve(app.handle().clone()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -166,6 +170,7 @@ fn main() {
             assistants::assistants_connect,
             assistants::assistants_disconnect,
             assistants::assistants_install_skill,
+            assistants::assistants_team,
             update::open_url,
             commands::set_remember_org_key,
             commands::audit,

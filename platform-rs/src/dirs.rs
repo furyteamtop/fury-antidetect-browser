@@ -105,6 +105,12 @@ pub fn ipc_endpoint() -> crate::Endpoint {
     crate::ipc::endpoint(&short_tag(&data_dir()))
 }
 
+/// The address the shell listens on and `fury-agent mcp` connects to, for team
+/// profiles. See `ipc::shell_endpoint`.
+pub fn shell_endpoint() -> crate::Endpoint {
+    crate::ipc::shell_endpoint(&short_tag(&data_dir()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,6 +135,8 @@ mod tests {
         // start with a message about SUN_LEN that mentioned neither the path
         // nor what to do about it.
         assert!(ipc_endpoint().to_string().len() < 100);
+        assert!(shell_endpoint().to_string().len() < 100);
+        assert_ne!(ipc_endpoint(), shell_endpoint());
     }
 
     #[test]

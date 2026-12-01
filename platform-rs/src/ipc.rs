@@ -106,9 +106,32 @@ pub fn endpoint(tag: &str) -> Endpoint {
         }
     }
 
+    named(&format!("fury-{tag}"))
+}
+
+/// Where the desktop shell listens for `fury-agent mcp`, for an installation
+/// identified by `tag`: the one thing an assistant needs that the agent does
+/// not have, a team profile, whose lock and keys live in the shell.
+///
+/// Its own address beside the agent's, with the same privacy (`Listener::bind`
+/// makes both owner-only). `FURY_SHELL_SOCKET` overrides it; with only
+/// `FURY_SOCKET` set, as the tests set it, it sits beside that one, so a test
+/// shell never answers for the real one.
+pub fn shell_endpoint(tag: &str) -> Endpoint {
+    for (var, suffix) in [("FURY_SHELL_SOCKET", ""), ("FURY_SOCKET", ".shell")] {
+        if let Ok(explicit) = std::env::var(var) {
+            if !explicit.is_empty() {
+                return Endpoint(format!("{explicit}{suffix}").into());
+            }
+        }
+    }
+    named(&format!("fury-shell-{tag}"))
+}
+
+fn named(name: &str) -> Endpoint {
     #[cfg(unix)]
     {
-        Endpoint(std::env::temp_dir().join(format!("fury-{tag}.sock")))
+        Endpoint(std::env::temp_dir().join(format!("{name}.sock")))
     }
 
     #[cfg(windows)]
@@ -116,7 +139,7 @@ pub fn endpoint(tag: &str) -> Endpoint {
         // The tag is in the name for the same reason as on Unix, and it is NOT
         // a security boundary: pipe names are guessable and the DACL is what
         // keeps other accounts out.
-        Endpoint(format!(r"\\.\pipe\fury-{tag}"))
+        Endpoint(format!(r"\\.\pipe\{name}"))
     }
 }
 

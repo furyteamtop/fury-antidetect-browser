@@ -281,6 +281,35 @@ pub async fn assistants_install_skill() -> Result<State, ApiErr> {
     Ok(state())
 }
 
+/// Whether an assistant may reach this person's team profiles (broker.rs),
+/// and whether there is a team to reach.
+#[derive(Serialize)]
+pub struct TeamAccess {
+    on: bool,
+    /// Connected to a team server; without one the switch has nothing to do.
+    team: bool,
+}
+
+/// Read the switch, or set it when `on` is given.
+#[tauri::command]
+pub async fn assistants_team(
+    state: tauri::State<'_, crate::commands::AppState>,
+    on: Option<bool>,
+) -> Result<TeamAccess, ApiErr> {
+    if let Some(on) = on {
+        let mut s = state.settings.lock().unwrap();
+        s.assistants_team = on;
+        s.save(&state.config_dir)
+            .map_err(|e| ApiErr::local(format!("Could not save settings: {e}")))?;
+    }
+    // Two statements, not one struct literal: a guard taken inside the literal
+    // lives to its end, and team_mode takes the same lock -- which deadlocked
+    // the settings for the whole window in the first live run (01.12.2026).
+    let on = state.settings.lock().unwrap().assistants_team;
+    let team = crate::commands::team_mode(&state);
+    Ok(TeamAccess { on, team })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

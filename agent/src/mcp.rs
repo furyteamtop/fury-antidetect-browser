@@ -15,6 +15,13 @@
 //! it with one button. It talks to the agent over the same socket the desktop
 //! uses -- no port, no token -- and starts the agent if nothing answers.
 //!
+//! Team profiles are the one thing the agent cannot answer for: their lock and
+//! keys live in the desktop shell. Requests for them (`team.*`) go to the
+//! shell's own socket instead (desktop/src-tauri/src/broker.rs), which answers
+//! only while the window is open, signed in, and the person has allowed it. A
+//! tester asked for it on 01.12.2026, reading "only profiles on this machine"
+//! as his assistant being confused.
+//!
 //! What it may do is a fixed list (TOOLS), and that list is the whole surface:
 //! there is no "call any method" tool. It can read the profile list, create
 //! profiles and save proxies, rename, tag and re-proxy a profile, move one to
@@ -75,7 +82,9 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "fury_list_profiles",
-        description: "The profiles on this machine: id, name, tags, stage, project, proxy and whether each is open. \
+        description: "The profiles: this machine's own and, while the Fury window is open and allows it, the team's \
+                      (origin: team). Id, name, tags, stage, project, proxy and whether each is open; a team profile \
+                      also says where it is in use and whether it can be opened and driven here. \
                       Filter by text, tag or project; with none, everything.",
         schema: || json!({ "type": "object", "properties": {
             "query": { "type": "string", "description": "Part of the name, a tag or a proxy host" },
@@ -119,7 +128,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "fury_update_profile",
         description: "Change a profile on this machine: name, tags, stage, proxy, start pages. \
-                      Only the fields given change. The fingerprint is never changed here.",
+                      Only the fields given change. The fingerprint is never changed here. Not team profiles.",
         schema: || json!({ "type": "object", "properties": {
             "profile": profile_arg(),
             "name": { "type": "string" },
@@ -301,7 +310,13 @@ const TOOLS: &[Tool] = &[
 ];
 
 pub async fn serve() -> anyhow::Result<()> {
-    let backend: Box<Backend> = Box::new(|method, params| Box::pin(agent_call(method, params)));
+    let backend: Box<Backend> = Box::new(|method, params| {
+        if method.starts_with("team.") {
+            Box::pin(shell_call(method, params))
+        } else {
+            Box::pin(agent_call(method, params))
+        }
+    });
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut out = tokio::io::stdout();
     while let Some(line) = lines.next_line().await? {
@@ -391,11 +406,25 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
         }
         "fury_list_profiles" => {
             let all = backend("profiles.list", json!({})).await?;
-            let rows: Vec<Value> = all
-                .as_array()
-                .map(|a| a.iter().filter(|p| keep(p, args)).map(summary).collect())
-                .unwrap_or_default();
-            Ok(text(&json!({ "count": rows.len(), "profiles": rows })))
+            let mut rows: Vec<Value> = all.as_array().map(|a| a.iter().map(summary).collect()).unwrap_or_default();
+            let team = backend("team.list", json!({})).await;
+            let team_note = match team {
+                Ok(list) => {
+                    rows.extend(list.as_array().into_iter().flatten().map(|p| {
+                        let mut p = p.clone();
+                        p["origin"] = json!("team");
+                        p
+                    }));
+                    None
+                }
+                Err(e) => Some(format!("{e:#}")),
+            };
+            rows.retain(|p| keep(p, args));
+            let mut out = json!({ "count": rows.len(), "profiles": rows });
+            if let Some(n) = team_note {
+                out["team_profiles"] = json!(format!("not listed: {n}"));
+            }
+            Ok(text(&out))
         }
         "fury_list_proxies" => {
             let all = backend("proxies.list", json!({})).await?;
@@ -476,7 +505,7 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             Ok(text(&out))
         }
         "fury_update_profile" => {
-            let (id, _) = resolve(backend, args).await?;
+            let id = resolve(backend, args).await?.local_only()?.id;
             let all = backend("profiles.list", json!({})).await?;
             let mut p = all
                 .as_array()
@@ -502,14 +531,27 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             Ok(text(&r))
         }
         "fury_move_to_trash" => {
-            let (id, name) = resolve(backend, args).await?;
+            let Found { id, name, .. } = resolve(backend, args).await?.local_only()?;
             backend("profiles.delete", json!({ "id": id })).await?;
             Ok(text(&json!({ "moved_to_trash": name, "id": id, "restore": "Fury → Trash → Restore" })))
         }
         "fury_start_profile" => {
-            let (id, name) = resolve(backend, args).await?;
+            let Found { id, name, team } = resolve(backend, args).await?;
             let background = args.get("background").and_then(Value::as_bool).unwrap_or(false);
-            let r = backend("profile.launch", json!({ "id": id, "cdp": true, "background": background })).await?;
+            let r = if team {
+                // Through the window: it takes the team's lock, opens the
+                // proxy with the organisation key and hands the agent one
+                // profile, as its Open button does.
+                let r = backend("team.launch", json!({ "id": id, "background": background })).await?;
+                if r.get("already_open").and_then(Value::as_bool) == Some(true) {
+                    return Ok(text(&json!({ "opened": name, "id": id, "team": true, "already_open": true,
+                        "note": "it was already open on this machine; if a page tool says it has no automation \
+                                 port, it was opened from the Fury window: close it with fury_stop_profile and start it again" })));
+                }
+                r
+            } else {
+                backend("profile.launch", json!({ "id": id, "cdp": true, "background": background })).await?
+            };
             if r.get("ws_endpoint").is_none() {
                 // The launch worked but the core refused the debugging port: a
                 // restriction on this profile, and the page tools will say so.
@@ -519,17 +561,23 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             Ok(text(&json!({ "opened": name, "id": id, "page_tools": true, "background": background })))
         }
         "fury_stop_profile" => {
-            let (id, name) = resolve(backend, args).await?;
-            backend("profile.stop", json!({ "id": id })).await?;
+            let Found { id, name, team } = resolve(backend, args).await?;
+            if team {
+                // The window's Stop: the agent packs the profile, sends it to
+                // the server under the lock, and gives the lock back.
+                backend("team.stop", json!({ "id": id })).await?;
+            } else {
+                backend("profile.stop", json!({ "id": id })).await?;
+            }
             Ok(text(&json!({ "closed": name, "id": id })))
         }
         "fury_open_url" => {
-            let (id, _) = resolve(backend, args).await?;
+            let id = open_id(backend, args).await?;
             let url = s(args, "url").ok_or_else(|| anyhow::anyhow!("url is required"))?;
             Ok(text(&backend("page.navigate", json!({ "id": id, "url": url })).await?))
         }
         "fury_read_page" => {
-            let (id, _) = resolve(backend, args).await?;
+            let id = open_id(backend, args).await?;
             let mut p = json!({ "id": id });
             for key in ["max_chars", "within"] {
                 if let Some(n) = args.get(key).and_then(Value::as_u64) {
@@ -545,7 +593,7 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             Ok(text(&backend("page.read", p).await?))
         }
         "fury_click" => {
-            let (id, _) = resolve(backend, args).await?;
+            let id = open_id(backend, args).await?;
             let mut p = json!({ "id": id });
             match (
                 args.get("element").and_then(Value::as_u64),
@@ -563,7 +611,7 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             Ok(text(&backend("page.click", p).await?))
         }
         "fury_type" => {
-            let (id, _) = resolve(backend, args).await?;
+            let id = open_id(backend, args).await?;
             let mut p = json!({
                 "id": id,
                 "text": args.get("text").and_then(Value::as_str).unwrap_or_default(),
@@ -576,7 +624,7 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             Ok(text(&backend("page.type", p).await?))
         }
         "fury_press" => {
-            let (id, _) = resolve(backend, args).await?;
+            let id = open_id(backend, args).await?;
             let key = s(args, "key").ok_or_else(|| anyhow::anyhow!("key is required, e.g. Enter or Shift+Tab"))?;
             let mut p = json!({ "id": id, "key": key });
             if let Some(n) = args.get("times").and_then(Value::as_u64) {
@@ -585,7 +633,7 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             Ok(text(&backend("page.press", p).await?))
         }
         "fury_scroll" => {
-            let (id, _) = resolve(backend, args).await?;
+            let id = open_id(backend, args).await?;
             let mut p = json!({ "id": id });
             for key in ["element", "x", "y", "dx", "dy"] {
                 if let Some(v) = args.get(key).filter(|v| v.is_number()) {
@@ -595,7 +643,7 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             Ok(text(&backend("page.scroll", p).await?))
         }
         "fury_upload" => {
-            let (id, _) = resolve(backend, args).await?;
+            let id = open_id(backend, args).await?;
             let mut p = json!({ "id": id });
             if let Some(path) = s(args, "path") {
                 p["path"] = json!(path);
@@ -619,7 +667,7 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             Ok(text(&backend("page.upload", p).await?))
         }
         "fury_screenshot" => {
-            let (id, _) = resolve(backend, args).await?;
+            let id = open_id(backend, args).await?;
             let mut r = backend("page.screenshot", json!({ "id": id })).await?;
             let image = r.as_object_mut().and_then(|o| o.remove("image")).unwrap_or(Value::Null);
             let mut content = text(&r);
@@ -637,9 +685,9 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             if names.is_empty() {
                 anyhow::bail!("profiles: name at least one");
             }
-            let mut ids = Vec::new();
+            let mut found = Vec::new();
             for n in &names {
-                ids.push(resolve(backend, &json!({ "profile": n })).await?.0);
+                found.push(resolve(backend, &json!({ "profile": n })).await?);
             }
             let urls: Vec<String> = match args.get("urls").and_then(Value::as_array) {
                 Some(a) if !a.is_empty() => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
@@ -654,6 +702,13 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
                 "urls": urls,
                 "close_after": args.get("close_after").and_then(Value::as_bool).unwrap_or(true),
             });
+            if found.iter().any(|f| f.team) {
+                // The window opens the team ones first (lock, keys) and hands
+                // the whole list on to the agent's warm-up.
+                let targets: Vec<Value> = found.iter().map(|f| json!({ "id": f.id, "origin": f.origin() })).collect();
+                return Ok(text(&backend("team.warm", json!({ "targets": targets, "plan": plan })).await?));
+            }
+            let ids: Vec<&str> = found.iter().map(|f| f.id.as_str()).collect();
             Ok(text(&backend("warm.start", json!({ "profile_ids": ids, "plan": plan })).await?))
         }
         "fury_warm_status" => Ok(text(&backend("warm.status", json!({})).await?)),
@@ -668,8 +723,8 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
             }
             let mut targets = Vec::new();
             for n in &names {
-                let (id, name) = resolve(backend, &json!({ "profile": n })).await?;
-                targets.push(json!({ "id": id, "name": name, "origin": "local" }));
+                let f = resolve(backend, &json!({ "profile": n })).await?;
+                targets.push(json!({ "id": f.id, "name": f.name, "origin": f.origin() }));
             }
             let urls: Vec<String> = match args.get("urls").and_then(Value::as_array) {
                 Some(a) if !a.is_empty() => a.iter().filter_map(Value::as_str).map(str::to_string).collect(),
@@ -812,12 +867,12 @@ fn keep(p: &Value, args: &Value) -> bool {
         }
     }
     if let Some(pr) = s(args, "project") {
-        if field("project_name") != pr.to_lowercase() {
+        if field("project") != pr.to_lowercase() {
             return false;
         }
     }
     if args.get("open_only").and_then(Value::as_bool) == Some(true)
-        && p.get("running").and_then(Value::as_bool) != Some(true)
+        && p.get("open").and_then(Value::as_bool) != Some(true)
     {
         return false;
     }
@@ -849,6 +904,7 @@ fn summary(p: &Value) -> Value {
         "proxy": proxy,
         "open": p.get("running"),
         "last_opened": p.get("last_opened_at"),
+        "origin": "local",
     })
 }
 
@@ -860,24 +916,90 @@ fn proxy_summary(x: &Value) -> Value {
     })
 }
 
-/// An id or an exact name to (id, name). Names are what a person says; ids
-/// are what the agent takes.
-async fn resolve(backend: &Backend, args: &Value) -> anyhow::Result<(String, String)> {
+/// A profile a tool was pointed at.
+struct Found {
+    id: String,
+    name: String,
+    /// On the team server rather than in this machine's store: opened,
+    /// closed and warmed through the Fury window (broker.rs).
+    team: bool,
+}
+
+impl Found {
+    fn origin(&self) -> &'static str {
+        if self.team { "team" } else { "local" }
+    }
+
+    /// For the tools that change a profile, which work on this machine's own.
+    fn local_only(self) -> anyhow::Result<Self> {
+        if self.team {
+            anyhow::bail!(
+                "{:?} is a team profile; it is changed in the Fury window. Here a team profile can be listed, \
+                 opened, closed, driven and warmed",
+                self.name
+            );
+        }
+        Ok(self)
+    }
+}
+
+/// An id or an exact name to a profile, this machine's own first. Names are
+/// what a person says; ids are what the agent takes. The team's list is asked
+/// for only when this machine's does not have it, because it costs a request
+/// to the team server.
+async fn resolve(backend: &Backend, args: &Value) -> anyhow::Result<Found> {
     let want = s(args, "profile")
         .or_else(|| s(args, "id"))
         .ok_or_else(|| anyhow::anyhow!("profile is required: an id or a name from fury_list_profiles"))?;
     let all = backend("profiles.list", json!({})).await?;
     let all = all.as_array().cloned().unwrap_or_default();
     let name_of = |p: &Value| p.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+    let id_of = |p: &Value| p.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     if let Some(p) = all.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(want)) {
-        return Ok((want.to_string(), name_of(p)));
+        return Ok(Found { id: want.to_string(), name: name_of(p), team: false });
     }
-    let matches: Vec<&Value> = all.iter().filter(|p| name_of(p).eq_ignore_ascii_case(want)).collect();
-    match matches.as_slice() {
-        [one] => Ok((one.get("id").and_then(Value::as_str).unwrap_or_default().to_string(), name_of(one))),
-        [] => anyhow::bail!("no profile {want:?} on this machine; fury_list_profiles shows the ones there are"),
-        _ => anyhow::bail!("{} profiles are called {want:?}; use the id from fury_list_profiles", matches.len()),
+    let (team, team_err) = match backend("team.list", json!({})).await {
+        Ok(v) => (v.as_array().cloned().unwrap_or_default(), None),
+        Err(e) => (Vec::new(), Some(format!("{e:#}"))),
+    };
+    if let Some(p) = team.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(want)) {
+        return Ok(Found { id: want.to_string(), name: name_of(p), team: true });
     }
+    let mut matches: Vec<Found> = Vec::new();
+    for (list, is_team) in [(&all, false), (&team, true)] {
+        for p in list.iter().filter(|p| name_of(p).eq_ignore_ascii_case(want)) {
+            matches.push(Found { id: id_of(p), name: name_of(p), team: is_team });
+        }
+    }
+    match matches.len() {
+        1 => Ok(matches.pop().unwrap()),
+        0 => match team_err {
+            Some(e) => anyhow::bail!(
+                "no profile {want:?} on this machine; fury_list_profiles shows the ones there are. \
+                 Team profiles could not be searched: {e}"
+            ),
+            None => anyhow::bail!("no profile {want:?}; fury_list_profiles shows the ones there are"),
+        },
+        n => anyhow::bail!("{n} profiles are called {want:?}; use the id from fury_list_profiles"),
+    }
+}
+
+/// The id of a profile a page tool works on. An open one is enough, and the
+/// agent knows which are open, team ones included: asking the team server for
+/// its list on every click would be a request to it per click.
+async fn open_id(backend: &Backend, args: &Value) -> anyhow::Result<String> {
+    if let Some(want) = s(args, "profile").or_else(|| s(args, "id")) {
+        let running: Vec<String> = backend("status", json!({}))
+            .await
+            .ok()
+            .and_then(|st| st.get("running").cloned())
+            .and_then(|r| serde_json::from_value(r).ok())
+            .unwrap_or_default();
+        if running.iter().any(|r| r == want) {
+            return Ok(want.to_string());
+        }
+    }
+    Ok(resolve(backend, args).await?.id)
 }
 
 /// One request to the running agent over its socket, starting it first if
@@ -905,12 +1027,47 @@ async fn agent_call(method: &'static str, params: Value) -> anyhow::Result<Value
     write.write_all(&bytes).await?;
     write.flush().await?;
     let mut line = String::new();
-    // Opening a profile pulls nothing over MCP (local profiles only), but a
+    // A local profile pulls nothing (team ones go through shell_call), but a
     // first launch can still take a while; a page load is bounded inside.
     let within = if method == "profile.launch" || method.starts_with("page.") { 120 } else { 30 };
     tokio::time::timeout(Duration::from_secs(within), BufReader::new(read).read_line(&mut line))
         .await
         .map_err(|_| anyhow::anyhow!("Fury's agent did not answer {method}"))??;
+    let r: Value = serde_json::from_str(&line)?;
+    if let Some(e) = r.get("err").and_then(Value::as_str) {
+        anyhow::bail!("{e}");
+    }
+    Ok(r.get("ok").cloned().unwrap_or(Value::Null))
+}
+
+/// One request to the Fury window, for a team profile (broker.rs). Nothing is
+/// started when it does not answer: the window is where the person signs in,
+/// and only they can open it.
+async fn shell_call(method: &'static str, params: Value) -> anyhow::Result<Value> {
+    let endpoint = fury_platform::shell_endpoint();
+    let stream = fury_platform::Stream::connect(&endpoint).await.map_err(|_| {
+        anyhow::anyhow!(
+            "the Fury window is not open. Team profiles are reached through it: the person has to open Fury \
+             and sign in to the team"
+        )
+    })?;
+    let (read, mut write) = stream.into_split();
+    let mut bytes = serde_json::to_vec(&json!({ "id": 1, "method": method, "params": params }))?;
+    bytes.push(b'\n');
+    write.write_all(&bytes).await?;
+    write.flush().await?;
+    let mut line = String::new();
+    // A team profile's first open on this machine downloads its bundle, the
+    // window's own wait for that is six minutes (desktop agent.rs); a warm-up
+    // opens several.
+    let within = match method {
+        "team.launch" | "team.warm" => 600,
+        "team.stop" => 360,
+        _ => 30,
+    };
+    tokio::time::timeout(Duration::from_secs(within), BufReader::new(read).read_line(&mut line))
+        .await
+        .map_err(|_| anyhow::anyhow!("the Fury window did not answer {method}"))??;
     let r: Value = serde_json::from_str(&line)?;
     if let Some(e) = r.get("err").and_then(Value::as_str) {
         anyhow::bail!("{e}");
@@ -1074,6 +1231,7 @@ mod tests {
             Box::pin(async move {
                 Ok(match method {
                     "profiles.list" => json!([{ "id": "p1", "name": "Studio", "tags": [], "running": true }]),
+                    "status" => json!({ "running": ["p1"] }),
                     _ => {
                         log.lock().unwrap().push((method.to_string(), params));
                         json!({ "url": "https://a" })
@@ -1140,5 +1298,134 @@ mod tests {
         assert_eq!((seen[1].1["x"].as_f64(), seen[1].1["y"].as_f64()), (Some(677.5), Some(585.0)));
         assert_eq!(seen[2].1["dialog"], true);
         assert!(seen[3].1.get("dialog").is_none(), "{:?}", seen[3].1);
+    }
+
+    /// A machine with one local profile and a team behind the window: what
+    /// each call reached, and the window's answers.
+    fn with_team(team: Option<Value>) -> (Box<Backend>, std::sync::Arc<std::sync::Mutex<Vec<(String, Value)>>>) {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let b: Box<Backend> = Box::new(move |method, params| {
+            let log = log.clone();
+            let team = team.clone();
+            Box::pin(async move {
+                log.lock().unwrap().push((method.to_string(), params.clone()));
+                match method {
+                    "profiles.list" => Ok(json!([{ "id": "p1", "name": "Shop DE", "tags": ["warm"], "running": false,
+                                                  "proxy": { "host": "de.exit" } }])),
+                    "status" => Ok(json!({ "running": ["t1"] })),
+                    "team.list" => team.ok_or_else(|| anyhow::anyhow!("the Fury window is not open")),
+                    "team.launch" | "profile.launch" => Ok(json!({ "pid": 1, "ws_endpoint": "ws://127.0.0.1:1/x" })),
+                    "warm.defaults" => Ok(json!({ "urls": ["https://a"] })),
+                    _ => Ok(json!({ "url": "https://a" })),
+                }
+            })
+        });
+        (b, seen)
+    }
+
+    fn team_rows() -> Value {
+        json!([
+            { "id": "t1", "name": "Shop US", "tags": ["warm"], "stage": "warming", "project": "US",
+              "open": true, "can_open": true, "can_drive": true },
+            { "id": "t2", "name": "Shop DE", "tags": [], "open": false, "in_use_on": "WIN-7",
+              "can_open": true, "can_drive": false },
+        ])
+    }
+
+    fn methods(seen: &std::sync::Arc<std::sync::Mutex<Vec<(String, Value)>>>) -> Vec<String> {
+        seen.lock().unwrap().iter().map(|(m, _)| m.clone()).collect()
+    }
+
+    #[tokio::test]
+    async fn team_profiles_are_listed_beside_local_ones_and_filtered_the_same() {
+        let (b, _) = with_team(Some(team_rows()));
+        let r = call(&*b, "fury_list_profiles", json!({})).await;
+        let body: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(body["count"], 3, "{body}");
+        assert!(body.get("team_profiles").is_none(), "{body}");
+        let origins: Vec<&str> = body["profiles"].as_array().unwrap().iter().map(|p| p["origin"].as_str().unwrap()).collect();
+        assert_eq!(origins, ["local", "team", "team"]);
+        let r = call(&*b, "fury_list_profiles", json!({ "tag": "warm", "open_only": true })).await;
+        let body: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(body["count"], 1, "{body}");
+        assert_eq!(body["profiles"][0]["id"], "t1");
+        let r = call(&*b, "fury_list_profiles", json!({ "project": "us" })).await;
+        assert!(r.to_string().contains("Shop US") && !r.to_string().contains("p1"), "{r}");
+    }
+
+    #[tokio::test]
+    async fn without_the_window_the_list_says_why_team_profiles_are_missing() {
+        let (b, _) = with_team(None);
+        let r = call(&*b, "fury_list_profiles", json!({})).await;
+        assert_eq!(r["isError"], false, "local profiles still come: {r}");
+        let body: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(body["count"], 1);
+        assert!(body["team_profiles"].as_str().unwrap().contains("window is not open"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_team_profile_opens_and_closes_through_the_window() {
+        let (b, seen) = with_team(Some(team_rows()));
+        let r = call(&*b, "fury_start_profile", json!({ "profile": "Shop US", "background": true })).await;
+        assert_eq!(r["isError"], false, "{r}");
+        call(&*b, "fury_stop_profile", json!({ "profile": "t1" })).await;
+        let seen = seen.lock().unwrap();
+        let launch = seen.iter().find(|(m, _)| m == "team.launch").expect("launched through the window");
+        assert_eq!((launch.1["id"].as_str(), launch.1["background"].as_bool()), (Some("t1"), Some(true)));
+        assert!(seen.iter().any(|(m, p)| m == "team.stop" && p["id"] == "t1"));
+        assert!(!seen.iter().any(|(m, _)| m == "profile.launch" || m == "profile.stop"), "{seen:?}");
+    }
+
+    #[tokio::test]
+    async fn a_local_profile_found_first_never_asks_the_team() {
+        let (b, seen) = with_team(Some(team_rows()));
+        call(&*b, "fury_start_profile", json!({ "profile": "p1" })).await;
+        assert_eq!(methods(&seen), ["profiles.list", "profile.launch"]);
+    }
+
+    #[tokio::test]
+    async fn one_name_on_this_machine_and_in_the_team_needs_the_id() {
+        let (b, seen) = with_team(Some(team_rows()));
+        let r = call(&*b, "fury_start_profile", json!({ "profile": "shop de" })).await;
+        assert_eq!(r["isError"], true);
+        assert!(r.to_string().contains("2 profiles"), "{r}");
+        assert!(!methods(&seen).iter().any(|m| m.ends_with("launch")));
+    }
+
+    #[tokio::test]
+    async fn a_team_profile_is_not_changed_or_trashed_from_here() {
+        let (b, seen) = with_team(Some(team_rows()));
+        for tool in ["fury_update_profile", "fury_move_to_trash"] {
+            let r = call(&*b, tool, json!({ "profile": "t2", "name": "x" })).await;
+            assert_eq!(r["isError"], true, "{tool}: {r}");
+            assert!(r.to_string().contains("team profile"), "{r}");
+        }
+        assert!(!methods(&seen).iter().any(|m| m == "profiles.upsert" || m == "profiles.delete"));
+    }
+
+    #[tokio::test]
+    async fn the_page_of_an_open_team_profile_is_driven_without_asking_the_team() {
+        let (b, seen) = with_team(Some(team_rows()));
+        let r = call(&*b, "fury_read_page", json!({ "profile": "t1" })).await;
+        assert_eq!(r["isError"], false, "{r}");
+        assert_eq!(methods(&seen), ["status", "page.read"]);
+    }
+
+    #[tokio::test]
+    async fn a_warm_up_with_a_team_profile_goes_through_the_window_and_farms_keep_the_origin() {
+        let (b, seen) = with_team(Some(team_rows()));
+        call(&*b, "fury_warm_up", json!({ "profiles": ["p1", "Shop US"] })).await;
+        call(&*b, "fury_warm_up", json!({ "profiles": ["p1"] })).await;
+        call(&*b, "fury_farm_plan", json!({ "profiles": ["p1", "t1"], "days": 3 })).await;
+        let seen = seen.lock().unwrap();
+        let warm = seen.iter().find(|(m, _)| m == "team.warm").expect("a mixed warm-up goes to the window");
+        assert_eq!(warm.1["targets"], json!([{ "id": "p1", "origin": "local" }, { "id": "t1", "origin": "team" }]));
+        assert_eq!(warm.1["plan"]["urls"], json!(["https://a"]));
+        let local = seen.iter().find(|(m, _)| m == "warm.start").expect("a local-only warm-up stays with the agent");
+        assert_eq!(local.1["profile_ids"], json!(["p1"]));
+        let farm = seen.iter().find(|(m, _)| m == "farm.create").unwrap();
+        let origins: Vec<&str> = farm.1["targets"].as_array().unwrap().iter().map(|t| t["origin"].as_str().unwrap()).collect();
+        assert_eq!(origins, ["local", "team"]);
     }
 }

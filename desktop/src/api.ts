@@ -678,6 +678,10 @@ export type Assistants = {
   skill_path: string;
 };
 
+/** Whether an assistant may reach team profiles (src-tauri/broker.rs), and
+ *  whether this window is connected to a team at all. */
+export type AssistantsTeam = { on: boolean; team: boolean };
+
 export type Refusal = { id: string; reason: string; code?: string | null };
 
 export class ApiError extends Error {
@@ -1075,6 +1079,8 @@ export const api = {
   assistantsConnect: (client: string): Promise<Assistants> => cmd("assistants_connect", { client }),
   assistantsDisconnect: (client: string): Promise<Assistants> => cmd("assistants_disconnect", { client }),
   assistantsInstallSkill: (): Promise<Assistants> => cmd("assistants_install_skill"),
+  assistantsTeam: (on?: boolean): Promise<AssistantsTeam> =>
+    cmd("assistants_team", on === undefined ? {} : { on }),
 
   /** Ask the release feed whether there is a newer build. Installing is
    *  installUpdate, below. */

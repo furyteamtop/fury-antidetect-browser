@@ -1852,7 +1852,7 @@ pub async fn launch(
         return Ok(serde_json::json!({ "launched": true, "pid": out.get("pid") }));
     }
 
-    let (grant, out) = take_and_launch(&state, &profile_id, force, false).await?;
+    let (grant, out) = take_and_launch(&state, &profile_id, force, false, false).await?;
 
     Ok(serde_json::json!({
         "launched": true,
@@ -1862,14 +1862,37 @@ pub async fn launch(
     }))
 }
 
+/// A team profile opened for an assistant (broker.rs): the Open button's path,
+/// lock, bundle and keys, with the debugging port the page tools drive. Never
+/// forced: a profile a colleague has open stays theirs.
+pub(crate) async fn launch_for_assistant(
+    state: &AppState,
+    profile_id: &str,
+    background: bool,
+) -> R<serde_json::Value> {
+    let (grant, out) = take_and_launch(state, profile_id, false, true, background).await?;
+    Ok(serde_json::json!({
+        "pid": out.get("pid"),
+        "ws_endpoint": out.get("ws_endpoint"),
+        "expires_at": grant.expires_at,
+    }))
+}
+
+/// Connected to a team server, as opposed to working on this machine only.
+pub(crate) fn team_mode(state: &AppState) -> bool {
+    mode_of(state) == "team"
+}
+
 /// Take a team profile's lock and start its browser on it; the lock is given
 /// back if the browser does not start. `cdp` opens the debugging port, which
-/// warming drives the page through.
+/// warming and an assistant drive the page through; `background` opens the
+/// window behind the others, for an assistant's work nobody has to watch.
 async fn take_and_launch(
     state: &AppState,
     profile_id: &str,
     force: bool,
     cdp: bool,
+    background: bool,
 ) -> R<(LockGrant, serde_json::Value)> {
     // A profile on a machine a colleague captured: the persona has to be
     // here before the agent looks it up by id.
@@ -1910,7 +1933,7 @@ async fn take_and_launch(
             "The team has closed automation over the debugging port for this profile, and warming works through it.",
         ))
     } else {
-        launch_from_spec(state, &grant, cdp).await
+        launch_from_spec(state, &grant, cdp, background).await
     };
     if launched.is_err() {
         let _: R<serde_json::Value> = state
@@ -1928,7 +1951,7 @@ async fn take_and_launch(
 
 
 /// Turn a launch spec into a running browser.
-async fn launch_from_spec(state: &AppState, grant: &LockGrant, cdp: bool) -> R<serde_json::Value> {
+async fn launch_from_spec(state: &AppState, grant: &LockGrant, cdp: bool, background: bool) -> R<serde_json::Value> {
     let spec = &grant.spec;
 
     let org_key = state
@@ -2041,6 +2064,7 @@ async fn launch_from_spec(state: &AppState, grant: &LockGrant, cdp: bool) -> R<s
             "cookie_key": hex(&cookie_key),
             "key_generation": spec.key_generation,
             "cdp": cdp,
+            "background": background,
         }),
     )
     .await?)
@@ -4180,7 +4204,7 @@ pub async fn warm_start(
             ids.push(p.id);
             continue;
         }
-        match take_and_launch(&state, &p.id, false, true).await {
+        match take_and_launch(&state, &p.id, false, true, false).await {
             Ok((grant, _)) => {
                 // The agent's store has no record of a team profile; without
                 // this its progress line would read as an id.

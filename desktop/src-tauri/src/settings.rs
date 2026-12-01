@@ -100,6 +100,17 @@ pub struct Settings {
     /// it the handle opens nothing (docs/25).
     #[serde(default)]
     pub pending_recovery: Option<PendingRecovery>,
+
+    /// Whether an AI assistant (`fury-agent mcp`) may list, open, close and
+    /// warm this person's team profiles through this window (broker.rs).
+    ///
+    /// Off until they turn it on, on the AI assistants screen. The team's
+    /// keys are in this process and in a keychain entry only this binary can
+    /// read; the socket that lets an assistant ask for a team profile is one
+    /// any program running as this user can reach, so it opens that door only
+    /// when the person has said so.
+    #[serde(default)]
+    pub assistants_team: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,6 +153,7 @@ impl Settings {
                 ork_generations: Default::default(),
                 remember_org_key: true,
                 pending_recovery: None,
+                assistants_team: false,
                 server_url: None,
                 machine_id: new_machine_id(),
             },

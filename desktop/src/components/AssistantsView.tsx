@@ -2,7 +2,7 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { useEffect, useState } from "react";
-import { api, type Assistants } from "../api";
+import { api, type Assistants, type AssistantsTeam } from "../api";
 import { useI18n } from "../i18n";
 
 /** AI assistants: Fury as an MCP server, connected with one button.
@@ -22,9 +22,24 @@ export function AssistantsView() {
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Whether the assistant may reach team profiles (src-tauri/broker.rs). Off
+  // until the person turns it on: the socket it opens is one any program of
+  // theirs can reach.
+  const [team, setTeam] = useState<AssistantsTeam | null>(null);
+
   useEffect(() => {
     api.assistants().then(setSt, (e) => setError(say(e)));
+    api.assistantsTeam().then(setTeam, () => setTeam(null));
   }, []);
+
+  const setTeamAccess = async (on: boolean) => {
+    setError(null);
+    try {
+      setTeam(await api.assistantsTeam(on));
+    } catch (e) {
+      setError(say(e));
+    }
+  };
 
   const run = async (f: () => Promise<Assistants>, done: string) => {
     setBusy(true);
@@ -143,6 +158,28 @@ export function AssistantsView() {
                 {st.snippet}
               </pre>
               <button className="ghost" onClick={() => void copy(st.snippet!)}>{t("ai.copy")}</button>
+            </div>
+          )}
+
+          {team && (
+            <div className="settingsGroup">
+              <h2>{t("ai.team")}</h2>
+              {team.team ? (
+                <>
+                  <label className="row" style={{ gap: 8, margin: "var(--s-2) 0" }}>
+                    <input
+                      type="checkbox"
+                      style={{ width: 14, height: 14, accentColor: "var(--accent)" }}
+                      checked={team.on}
+                      onChange={(e) => void setTeamAccess(e.target.checked)}
+                    />
+                    <span>{t("ai.teamToggle")}</span>
+                  </label>
+                  <p className="hint">{t("ai.teamHint")}</p>
+                </>
+              ) : (
+                <p className="hint">{t("ai.teamNoServer")}</p>
+              )}
             </div>
           )}
 

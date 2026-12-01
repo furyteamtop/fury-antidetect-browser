@@ -30,6 +30,17 @@ For several profiles, work through them one at a time: open, do the task, close,
 
 New profiles are created on this machine. To share one with a team, the person sends it to the server from the Fury window.
 
+## Team profiles
+
+If the person works in a team (a Fury team server), `fury_list_profiles` also shows the team's profiles, marked `origin: "team"`. They are reached through the Fury window, so three things must be true: the window is open, it is signed in to the team, and the person has turned on "Let assistants use team profiles" on its AI assistants screen. When one is missing, the list says so in `team_profiles`: tell the person what to do, in those words, rather than saying there are no team profiles.
+
+- `fury_start_profile`, `fury_stop_profile`, the page tools, `fury_warm_up` and `fury_farm_plan` work on team profiles as on local ones. Opening one takes the team's lock, so a colleague cannot open it at the same time; the first open on this machine downloads the profile and can take a minute or two.
+- `in_use_on` names the machine where a colleague has it open. It cannot be opened until they close it; do not ask to force it.
+- `can_drive: false` means the person's role may not export this profile's cookies. It opens for them, but without automation: the page tools and warming refuse it. Say so instead of retrying.
+- **Close what you opened.** Closing a team profile is what sends its cookies back to the team and frees it for colleagues; one left open stays locked to this machine.
+- Team profiles are not created, changed or moved to the Trash from here; that is done in the Fury window.
+- A farming plan's sessions for team profiles run only while the Fury window is open.
+
 ## Warming
 
 `fury_warm_up` visits ordinary sites in each profile with human-like pauses so it collects normal cookies before it is used for an account. It runs in the background and closes each profile at the end by default. Check progress with `fury_warm_status`. Use Fury's default site list unless the person gives one.
@@ -42,6 +53,5 @@ For warming over days, `fury_farm_plan` makes a schedule: each day, for the numb
 - **Act like the person would.** No rapid-fire clicking, no opening dozens of pages a minute. If a site shows a captcha, a login challenge or a ban notice, stop and tell the person; do not try to get around it.
 - **Ask before anything irreversible** on a site: sending a message, posting, buying, deleting, changing account settings. Reading and navigating need no confirmation.
 - **Logins are the person's.** If a site asks for a password or a code, ask the person to type it in the open window themselves.
-- Team profiles (on a Fury team server) are not available here yet; only profiles on this machine are.
 - The fingerprint (persona, seed) of an existing profile is not changed from here: a profile whose machine changes overnight is the anomaly platforms look for.
 - Errors come back as text: read them. "this profile has no proxy" means the person has to add one in Fury, or tick "Let this profile open without a proxy" on the profile's Proxy tab if it holds no account.
