@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov, devrahmanbd and the Fury authors
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   api,
   type AutomationInputDef,
@@ -65,6 +65,22 @@ export function AutomationRunDialog({
   onStarted: (jobId: string) => void;
 }) {
   const { say } = useI18n();
+
+  const [approved, setApproved] = useState(false);
+
+  const [review, setReview] = useState<{ source: string; digest: string } | null>(null);
+  useEffect(() => {
+    let current = true;
+    setReview(null);
+    setApproved(false);
+    if (!manifest.is_builtin) {
+      api.automationsReview(manifest.id).then(
+        result => { if (current) setReview(result); },
+        err => { if (current) setError(say(err)); },
+      );
+    }
+    return () => { current = false; };
+  }, [manifest.id, manifest.is_builtin]);
 
   // Selected profiles
   const [selectedIds, setSelectedIds] = useState<string[]>(() => {
@@ -165,6 +181,7 @@ export function AutomationRunDialog({
 
     const req: RunAutomationRequest = {
       automation_id: manifest.id,
+      approved_digest: approved ? review?.digest : undefined,
       profile_ids: selectedIds,
       proxy_mode: resolvedProxyMode,
       bulk_proxies: resolvedBulkProxies,
@@ -556,6 +573,14 @@ export function AutomationRunDialog({
 
           {error && <div className="notice warnBar" style={{ marginBottom: "var(--s-3)" }}>{error}</div>}
 
+          {!manifest.is_builtin && <section className="settingsGroup">
+            This package runs {manifest.runtime === "node" || /\.m?js$/.test(manifest.entry) ? "Node.js" : "Python"} code from <code>{manifest.path}/{manifest.entry}</code>.
+            Review the entry script and its dependencies before running. Clearing environment variables (env_clear) is not a sandbox.
+            The code can do anything your user account can.
+            {review && <details><summary>View entry script</summary><pre style={{ overflow: "auto", maxHeight: 300 }}>{review.source}</pre></details>}
+            <label><input type="checkbox" disabled={!review} checked={approved} onChange={e => setApproved(e.target.checked)} /> I approve running this package.</label>
+          </section>}
+
           {hasDeclaredInputs ? (
             // Dynamically rendered per-automation schema
             manifest.inputs!.map((item) => {
@@ -754,7 +779,7 @@ export function AutomationRunDialog({
 
         <div className="modalFoot" style={{ justifyContent: "flex-end" }}>
           <button className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="primary" onClick={handleRun} disabled={busy}>
+          <button className="primary" onClick={handleRun} disabled={busy || (!manifest.is_builtin && !approved)}>
             {busy ? "Starting…" : "Run Automation"}
           </button>
         </div>

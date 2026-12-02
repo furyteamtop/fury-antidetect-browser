@@ -14,10 +14,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use std::io::{Read, Write};
 
-use crate::commands::{ApiErr, AppState};
-use crate::settings::AutomationSettings;
+use crate::commands::ApiErr;
+mod builtin;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AutomationManifest {
@@ -54,6 +54,8 @@ pub struct AutomationManifest {
 #[derive(Debug, Clone, Deserialize)]
 pub struct RunRequest {
     pub automation_id: String,
+    #[serde(default)]
+    pub approved_digest: Option<String>,
     pub profile_ids: Vec<String>,
     #[serde(default)]
     pub proxy_mode: Option<String>,
@@ -105,99 +107,44 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-const DEFAULT_WARMUP_JSON: &str =
-    include_str!("../../../automations/interactive-warmup/automation.json");
-const DEFAULT_WARMUP_PY: &str =
-    include_str!("../../../automations/interactive-warmup/warm_up.py");
-const DEFAULT_CDP_PY: &str =
-    include_str!("../../../automations/interactive-warmup/cdp.py");
-const DEFAULT_HUMAN_PY: &str =
-    include_str!("../../../automations/interactive-warmup/human.py");
-const DEFAULT_FURY_PY: &str =
-    include_str!("../../../automations/interactive-warmup/fury.py");
-const DEFAULT_WARMUP_README: &str =
-    include_str!("../../../automations/interactive-warmup/README.md");
-
-fn ensure_default_automations(user_dir: &Path) {
-    let warmup_dir = user_dir.join("interactive-warmup");
-    if !warmup_dir.exists() {
-        let _ = std::fs::create_dir_all(&warmup_dir);
-    }
-    let warmup_manifest = warmup_dir.join("automation.json");
-    // Always keep built-in scripts synchronized with latest release
-    let _ = std::fs::write(&warmup_manifest, DEFAULT_WARMUP_JSON);
-    let _ = std::fs::write(warmup_dir.join("warm_up.py"), DEFAULT_WARMUP_PY);
-    let _ = std::fs::write(warmup_dir.join("cdp.py"), DEFAULT_CDP_PY);
-    let _ = std::fs::write(warmup_dir.join("human.py"), DEFAULT_HUMAN_PY);
-    let _ = std::fs::write(warmup_dir.join("fury.py"), DEFAULT_FURY_PY);
-    let _ = std::fs::write(warmup_dir.join("README.md"), DEFAULT_WARMUP_README);
-
-    // Clean up deprecated puppeteer-crawler directory if present
-    let puppeteer_dir = user_dir.join("puppeteer-crawler");
-    if puppeteer_dir.exists() {
-        let _ = std::fs::remove_dir_all(&puppeteer_dir);
-    }
+fn builtin_manifest() -> Result<Option<AutomationManifest>, ApiErr> {
+    let Some((_, json)) = builtin::FILES
+        .iter()
+        .find(|(name, _)| *name == "automation.json")
+    else {
+        return Ok(None);
+    };
+    let mut manifest: AutomationManifest = serde_json::from_str(json).map_err(package_error)?;
+    manifest.id = builtin::ID.into();
+    manifest.is_builtin = true;
+    manifest.path = String::new();
+    Ok(Some(manifest))
 }
 
-/// Discovers automations from automations directory and custom user data directory.
 #[tauri::command]
 pub async fn automations_list() -> Result<Vec<AutomationManifest>, ApiErr> {
-    let mut out = Vec::new();
-
-    // 1. Built-in repo automations
-    let candidates = [
-        PathBuf::from("automations"),
-        PathBuf::from("../automations"),
-        PathBuf::from("../../automations"),
-        PathBuf::from("examples/automations"),
-        PathBuf::from("../examples/automations"),
-        PathBuf::from("../../examples/automations"),
-    ];
-
-    for base in candidates {
-        if base.is_dir() {
-            scan_automations_dir(&base, true, &mut out);
-            break;
-        }
-    }
-
-    // 2. User custom automations directory in Fury application data
-    let user_dir = fury_platform::dirs::data_dir().join("automations");
-    ensure_default_automations(&user_dir);
-    if user_dir.is_dir() {
-        scan_automations_dir(&user_dir, false, &mut out);
-    }
-
-    // 3. Infallible guarantee: ensure interactive-warmup is always present
-    if !out.iter().any(|a| a.id == "interactive-warmup") {
-        if let Ok(mut manifest) = serde_json::from_str::<AutomationManifest>(DEFAULT_WARMUP_JSON) {
-            manifest.id = "interactive-warmup".into();
-            manifest.path = user_dir.join("interactive-warmup").display().to_string();
-            manifest.is_builtin = true;
-            if manifest.summary.is_empty() {
-                manifest.summary = manifest.description.clone().unwrap_or_default();
-            }
-            out.push(manifest);
-        }
-    }
-
-    for item in &mut out {
-        if item.id == "interactive-warmup" {
-            item.is_builtin = true;
-        }
-    }
-
+    let mut out: Vec<_> = builtin_manifest()?.into_iter().collect();
+    scan_automations_dir(
+        &fury_platform::dirs::data_dir().join("automations"),
+        &mut out,
+    );
     Ok(out)
 }
 
-fn scan_automations_dir(dir: &Path, is_builtin: bool, out: &mut Vec<AutomationManifest>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+fn scan_automations_dir(dir: &Path, out: &mut Vec<AutomationManifest>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let p = entry.path();
-        if !p.is_dir() {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
-        let folder_name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let folder_name = p
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
         if folder_name.starts_with('_') || folder_name.starts_with('.') {
             continue;
         }
@@ -219,30 +166,11 @@ fn scan_automations_dir(dir: &Path, is_builtin: bool, out: &mut Vec<AutomationMa
                     manifest.summary = manifest.description.clone().unwrap_or_default();
                 }
                 manifest.path = p.display().to_string();
-                manifest.is_builtin = is_builtin || manifest.id == "interactive-warmup";
+                manifest.is_builtin = false;
                 out.push(manifest);
             }
         }
     }
-}
-
-/// Reads saved automation settings.
-#[tauri::command]
-pub async fn automations_get_settings(state: State<'_, AppState>) -> Result<AutomationSettings, ApiErr> {
-    let settings = state.settings.lock().map_err(|_| ApiErr::local("settings_lock"))?;
-    Ok(settings.automation.clone())
-}
-
-/// Saves automation settings.
-#[tauri::command]
-pub async fn automations_save_settings(
-    state: State<'_, AppState>,
-    automation: AutomationSettings,
-) -> Result<(), ApiErr> {
-    let mut settings = state.settings.lock().map_err(|_| ApiErr::local("settings_lock"))?;
-    settings.automation = automation;
-    settings.save(&state.config_dir).map_err(|e| ApiErr::local(e.to_string()))?;
-    Ok(())
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -279,7 +207,9 @@ fn find_python_binary(auto_dir: &Path) -> PathBuf {
         let sys_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
         let mut win_candidates = Vec::new();
         if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-            let p = PathBuf::from(local_app_data).join("Programs").join("Python");
+            let p = PathBuf::from(local_app_data)
+                .join("Programs")
+                .join("Python");
             if let Ok(entries) = std::fs::read_dir(&p) {
                 for entry in entries.flatten() {
                     let exe = entry.path().join("python.exe");
@@ -290,8 +220,14 @@ fn find_python_binary(auto_dir: &Path) -> PathBuf {
             }
         }
         for ver in &["313", "312", "311", "310", "39"] {
-            win_candidates.push(PathBuf::from(format!(r"{}\Python{}\python.exe", sys_drive, ver)));
-            win_candidates.push(PathBuf::from(format!(r"{}\Program Files\Python{}\python.exe", sys_drive, ver)));
+            win_candidates.push(PathBuf::from(format!(
+                r"{}\Python{}\python.exe",
+                sys_drive, ver
+            )));
+            win_candidates.push(PathBuf::from(format!(
+                r"{}\Program Files\Python{}\python.exe",
+                sys_drive, ver
+            )));
         }
         for p in win_candidates {
             if p.is_file() {
@@ -345,7 +281,7 @@ fn build_sanitized_path() -> String {
     //
     // The Python interpreter is resolved to an absolute path by find_python_binary() before
     // the child is spawned, so user-local pythons (pyenv, conda, asdf, ~/.local) are still
-    // used — they just are not advertised inside the sandbox's PATH.
+    // used — they just are not advertised inside the child's PATH.
     #[cfg(windows)]
     {
         let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
@@ -373,35 +309,51 @@ fn build_sanitized_path() -> String {
     }
 }
 
-
 /// Launches an automation subprocess.
 #[tauri::command]
-pub async fn automations_run(
-    _state: State<'_, AppState>,
-    req: RunRequest,
-) -> Result<ActiveJobInfo, ApiErr> {
-    // Ensure fury-agent is running with FURY_API_PORT active
-    let _ = crate::agent::ensure_running().await;
-
+pub async fn automations_run(req: RunRequest) -> Result<ActiveJobInfo, ApiErr> {
     let list = automations_list().await?;
     let auto = list
         .into_iter()
-        .find(|a| a.id == req.automation_id || a.path == req.automation_id)
+        .find(|a| a.id == req.automation_id || (!a.path.is_empty() && a.path == req.automation_id))
         .ok_or_else(|| ApiErr::local("automation_not_found"))?;
 
-    let auto_dir = PathBuf::from(&auto.path);
+    validate_entry(&auto, req.approved_digest.as_deref())?;
+    let port = enabled_api_port(std::env::var("FURY_API_PORT").ok().as_deref()).await?;
+    let resources = if auto.is_builtin {
+        let dir = tempfile::tempdir().map_err(package_error)?;
+        for (name, content) in builtin::FILES {
+            std::fs::write(dir.path().join(name), content).map_err(package_error)?;
+        }
+        Some(dir)
+    } else {
+        None
+    };
+    let auto_dir = resources
+        .as_ref()
+        .map(|d| d.path().to_owned())
+        .unwrap_or_else(|| PathBuf::from(&auto.path));
     let entry_file = auto_dir.join(&auto.entry);
     if !entry_file.is_file() {
-        return Err(ApiErr::local(format!("entry script not found: {}", entry_file.display())));
+        return Err(ApiErr::local(format!(
+            "entry script not found: {}",
+            entry_file.display()
+        )));
     }
 
     let job_id = uuid::Uuid::now_v7().to_string();
-    let is_node = auto.entry.ends_with(".mjs") || auto.entry.ends_with(".js") || auto.runtime.as_deref() == Some("node");
+    let is_node = auto.entry.ends_with(".mjs")
+        || auto.entry.ends_with(".js")
+        || auto.runtime.as_deref() == Some("node");
     let mut cmd = if is_node {
         #[cfg(windows)]
-        { Command::new("node.exe") }
+        {
+            Command::new("node.exe")
+        }
         #[cfg(not(windows))]
-        { Command::new("node") }
+        {
+            Command::new("node")
+        }
     } else {
         Command::new(find_python_binary(&auto_dir))
     };
@@ -477,7 +429,7 @@ pub async fn automations_run(
     }
 
     // Environment variables
-    cmd.env("FURY_API_PORT", "35000");
+    cmd.env("FURY_API_PORT", port.to_string());
     cmd.env("FURY_PROFILE_IDS", req.profile_ids.join(","));
     if let Some(ref proxies) = req.bulk_proxies {
         cmd.env("FURY_BULK_PROXIES", proxies);
@@ -506,7 +458,15 @@ pub async fn automations_run(
             // Skip fields already handled as top-level CLI flags to prevent duplicates
             if matches!(
                 k.as_str(),
-                "sites" | "run_count" | "min_dwell" | "max_dwell" | "dwell_seconds" | "background" | "headless" | "custom_urls" | "profiles"
+                "sites"
+                    | "run_count"
+                    | "min_dwell"
+                    | "max_dwell"
+                    | "dwell_seconds"
+                    | "background"
+                    | "headless"
+                    | "custom_urls"
+                    | "profiles"
             ) {
                 continue;
             }
@@ -518,32 +478,20 @@ pub async fn automations_run(
                     cmd.arg(format!("--{}", k.replace('_', "-"))).arg(s);
                 }
             } else if let serde_json::Value::Number(n) = v {
-                cmd.arg(format!("--{}", k.replace('_', "-"))).arg(n.to_string());
+                cmd.arg(format!("--{}", k.replace('_', "-")))
+                    .arg(n.to_string());
             }
         }
     }
 
-    // Set PYTHONPATH to include vendor directory, examples directory, and automation directory
-    let examples_dir = auto_dir.parent().and_then(|p| p.parent()).map(|p| p.to_path_buf());
-    let vendor_dir = auto_dir.join("vendor");
-    let current_pypath = std::env::var("PYTHONPATH").unwrap_or_default();
-    let mut pypath_parts = Vec::new();
-    if vendor_dir.is_dir() {
-        pypath_parts.push(vendor_dir.display().to_string());
-    }
-    if let Some(ref ex_dir) = examples_dir {
-        pypath_parts.push(ex_dir.display().to_string());
-    }
-    pypath_parts.push(auto_dir.display().to_string());
-    if !current_pypath.is_empty() {
-        pypath_parts.push(current_pypath);
-    }
-    cmd.env("PYTHONPATH", pypath_parts.join(":"));
+    cmd.env("PYTHONPATH", python_path(&auto_dir)?);
 
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
 
-    let mut spawned = cmd.spawn().map_err(|e| ApiErr::local(format!("failed to start process: {e}")))?;
+    let mut spawned = cmd
+        .spawn()
+        .map_err(|e| ApiErr::local(format!("failed to start process: {e}")))?;
 
     let stdout = spawned.stdout.take();
     let stderr = spawned.stderr.take();
@@ -602,6 +550,7 @@ pub async fn automations_run(
     let child_for_wait = child_handle.clone();
     if let Some(err) = stderr {
         std::thread::spawn(move || {
+            let _resources = resources;
             let reader = BufReader::new(err);
             for line in reader.lines().map_while(Result::ok) {
                 let mut logs = logs_clone2.lock().unwrap();
@@ -636,7 +585,9 @@ pub async fn automations_run(
                             m.job.status = "failed".into();
                             let err_msg = e.to_string();
                             m.job.error = Some(err_msg.clone());
-                            m.job.logs.push(format!("[err] Failed to wait for process: {}", err_msg));
+                            m.job
+                                .logs
+                                .push(format!("[err] Failed to wait for process: {}", err_msg));
                         }
                     }
                 }
@@ -672,178 +623,390 @@ pub async fn automations_status() -> Result<Vec<ActiveJobInfo>, ApiErr> {
     Ok(out)
 }
 
-/// Imports a .fury package archive safely into the user automations directory.
+async fn enabled_api_port(configured: Option<&str>) -> Result<u16, ApiErr> {
+    let port = configured
+        .unwrap_or("35000")
+        .trim()
+        .parse::<u16>()
+        .ok()
+        .filter(|p| *p != 0)
+        .ok_or_else(api_unavailable)?;
+    let response = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(2))
+        .build()
+        .map_err(package_error)?
+        .get(format!("http://127.0.0.1:{port}/v1/status"))
+        .send()
+        .await
+        .map_err(|_| api_unavailable())?;
+    if response.status() != reqwest::StatusCode::UNAUTHORIZED
+        || response
+            .json::<serde_json::Value>()
+            .await
+            .ok()
+            .and_then(|v| v.get("error").cloned())
+            != Some(serde_json::json!("unauthenticated"))
+    {
+        return Err(api_unavailable());
+    }
+    Ok(port)
+}
+
+fn python_path(dir: &Path) -> Result<std::ffi::OsString, ApiErr> {
+    let vendor = dir.join("vendor");
+    std::env::join_paths([vendor.as_path(), dir].into_iter().filter(|p| p.is_dir()))
+        .map_err(package_error)
+}
+
+fn api_unavailable() -> ApiErr {
+    ApiErr::local("Local API unavailable. When your profiles are closed, start fury-agent serve with FURY_API_PORT=35000, or set FURY_API_PORT to the same custom port for the agent and desktop.")
+}
+
+fn package_error(e: impl std::fmt::Display) -> ApiErr {
+    ApiErr::local(e.to_string())
+}
+
+// Validate the portable ZIP spelling before interpreting it on the host OS.
+fn package_path(name: &str) -> Result<&Path, ApiErr> {
+    for part in name.split('/') {
+        let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
+        if part.is_empty()
+            || part == "."
+            || part == ".."
+            || part.contains(['\\', ':', '<', '>', '"', '|', '?', '*'])
+            || part.ends_with(['.', ' '])
+            || part.chars().any(char::is_control)
+            || matches!(
+                stem.as_str(),
+                "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+            )
+            || ["COM", "LPT"].iter().any(|prefix| {
+                stem.strip_prefix(prefix)
+                    .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+            })
+        {
+            return Err(ApiErr::local(format!("Invalid package path: {name}")));
+        }
+    }
+    Ok(Path::new(name))
+}
+
+#[derive(Serialize)]
+pub struct EntryReview {
+    source: String,
+    digest: String,
+}
+
+fn review_entry(auto: &AutomationManifest) -> Result<EntryReview, ApiErr> {
+    use sha2::{Digest, Sha256};
+    let root = Path::new(&auto.path)
+        .canonicalize()
+        .map_err(package_error)?;
+    let entry = root
+        .join(package_path(&auto.entry)?)
+        .canonicalize()
+        .map_err(package_error)?;
+    if !entry.starts_with(&root) || !entry.is_file() {
+        return Err(ApiErr::local(
+            "Entry script must be a file inside the package",
+        ));
+    }
+    let bytes = std::fs::read(entry).map_err(package_error)?;
+    let mut hasher = Sha256::new();
+    for value in [
+        auto.id.as_str(),
+        &auto.path,
+        &auto.entry,
+        auto.runtime.as_deref().unwrap_or(""),
+    ] {
+        hasher.update(value.as_bytes());
+        hasher.update([0]);
+    }
+    hasher.update(&bytes);
+    Ok(EntryReview {
+        source: String::from_utf8_lossy(&bytes).into_owned(),
+        digest: format!("{:x}", hasher.finalize()),
+    })
+}
+
 #[tauri::command]
-pub async fn automations_import(archive_path: String) -> Result<AutomationManifest, ApiErr> {
-    let p = PathBuf::from(&archive_path);
-    if !p.is_file() {
-        return Err(ApiErr::local("file_not_found"));
+pub async fn automations_review(automation_id: String) -> Result<EntryReview, ApiErr> {
+    let auto = automations_list()
+        .await?
+        .into_iter()
+        .find(|a| !a.is_builtin && a.id == automation_id)
+        .ok_or_else(|| ApiErr::local("automation_not_found"))?;
+    review_entry(&auto)
+}
+
+fn validate_entry(auto: &AutomationManifest, approved: Option<&str>) -> Result<(), ApiErr> {
+    package_path(&auto.entry)?;
+    if !auto.is_builtin && approved != Some(review_entry(auto)?.digest.as_str()) {
+        return Err(ApiErr::local(
+            "Review and approve the current entry script before running this package.",
+        ));
     }
+    Ok(())
+}
 
-    let user_dir = fury_platform::dirs::data_dir().join("automations");
-    std::fs::create_dir_all(&user_dir).map_err(|e| ApiErr::local(format!("failed to create dir: {e}")))?;
-
-    let py_script = r#"
-import zipfile, os, sys, pathlib, json
-
-archive = sys.argv[1]
-dest_root = pathlib.Path(sys.argv[2])
-
-with zipfile.ZipFile(archive, 'r') as zf:
-    manifest_data = None
-    manifest_name = None
-    for n in zf.namelist():
-        if n == 'automation.json' or n.endswith('/automation.json'):
-            manifest_data = json.loads(zf.read(n))
-            manifest_name = n
-            break
-    if not manifest_data:
-        sys.exit("invalid .fury: automation.json missing")
-
-    slug = manifest_data.get('id') or pathlib.Path(archive).stem
-    target_dir = dest_root / slug
-    target_dir.mkdir(parents=True, exist_ok=True)
-
-    prefix = manifest_name[:-len('automation.json')] if manifest_name != 'automation.json' else ''
-
-    for m in zf.infolist():
-        rel = m.filename[len(prefix):] if prefix and m.filename.startswith(prefix) else m.filename
-        if not rel or rel.startswith('/'):
-            continue
-        dest = (target_dir / rel).resolve()
-        if not str(dest).startswith(str(target_dir.resolve())):
-            sys.exit("zip slip attempt detected")
-        if m.is_dir():
-            dest.mkdir(parents=True, exist_ok=True)
-        else:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(m) as src, open(dest, 'wb') as dst:
-                dst.write(src.read())
-
-    print(json.dumps({"id": slug, "path": str(target_dir)}))
-"#;
-
-    let output = Command::new("python3")
-        .arg("-c")
-        .arg(py_script)
-        .arg(&p)
-        .arg(&user_dir)
-        .output()
-        .map_err(|e| ApiErr::local(format!("failed to run python import: {e}")))?;
-
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        return Err(ApiErr::local(format!("import failed: {err}")));
+fn import_zip(
+    reader: impl Read + std::io::Seek,
+    fallback: &str,
+    root: &Path,
+) -> Result<AutomationManifest, ApiErr> {
+    let mut archive = zip::ZipArchive::new(reader).map_err(package_error)?;
+    std::fs::create_dir_all(root).map_err(package_error)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".import-")
+        .tempdir_in(root)
+        .map_err(package_error)?;
+    let mut manifest_path = None;
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).map_err(package_error)?;
+        let name = file.name().map_err(package_error)?;
+        let rel = package_path(name.strip_suffix('/').unwrap_or(&name))?;
+        let dest = staging.path().join(rel);
+        if file.is_symlink() {
+            return Err(ApiErr::local("Package contains a symbolic link"));
+        }
+        if file.is_dir() {
+            std::fs::create_dir_all(dest).map_err(package_error)?;
+        } else {
+            std::fs::create_dir_all(dest.parent().unwrap()).map_err(package_error)?;
+            let mut output = std::fs::File::create_new(&dest).map_err(package_error)?;
+            std::io::copy(&mut file, &mut output).map_err(package_error)?;
+            if dest.file_name().is_some_and(|s| s == "automation.json")
+                && manifest_path.replace(dest).is_some()
+            {
+                return Err(ApiErr::local("Multiple automation manifests"));
+            }
+        }
     }
-
-    let stdout_str = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(stdout_str.trim())
-        .map_err(|e| ApiErr::local(format!("invalid import output: {e}")))?;
-
-    let folder_path = PathBuf::from(parsed["path"].as_str().unwrap_or_default());
-    let manifest_file = folder_path.join("automation.json");
-    let content = std::fs::read_to_string(&manifest_file)
-        .map_err(|e| ApiErr::local(format!("failed to read imported manifest: {e}")))?;
-
-    let mut manifest: AutomationManifest = serde_json::from_str(&content)
-        .map_err(|e| ApiErr::local(format!("invalid manifest JSON: {e}")))?;
-
-    manifest.id = parsed["id"].as_str().unwrap_or_default().to_string();
-    manifest.path = folder_path.display().to_string();
+    let path = manifest_path.ok_or_else(|| ApiErr::local("Missing automation.json"))?;
+    let mut manifest: AutomationManifest =
+        serde_json::from_reader(std::fs::File::open(&path).map_err(package_error)?)
+            .map_err(package_error)?;
+    if manifest.id.is_empty() {
+        manifest.id = fallback.to_owned();
+    }
+    package_path(&manifest.id)?;
+    if manifest.id.starts_with(['.', '_'])
+        || manifest.id.contains('/')
+        || builtin_manifest()?.is_some_and(|b| b.id == manifest.id)
+    {
+        return Err(ApiErr::local("Invalid or reserved automation ID"));
+    }
+    let source = path.parent().unwrap();
+    if !source.join(package_path(&manifest.entry)?).is_file() {
+        return Err(ApiErr::local("Package entry script missing"));
+    }
+    let dest = root.join(&manifest.id);
+    if dest.try_exists().map_err(package_error)? {
+        return Err(ApiErr::local(
+            "An automation with this ID is already installed",
+        ));
+    }
+    std::fs::rename(source, &dest).map_err(package_error)?;
+    manifest.path = dest.display().to_string();
     manifest.is_builtin = false;
     if manifest.summary.is_empty() {
         manifest.summary = manifest.description.clone().unwrap_or_default();
     }
-
     Ok(manifest)
 }
 
-/// Exports an automation directory to a .fury archive file.
-#[tauri::command]
-pub async fn automations_export(automation_id: String, target_path: String) -> Result<String, ApiErr> {
-    let list = automations_list().await?;
-    let auto = list
-        .into_iter()
-        .find(|a| a.id == automation_id || a.path == automation_id)
-        .ok_or_else(|| ApiErr::local("automation_not_found"))?;
-
-    let auto_dir = PathBuf::from(&auto.path);
-    let target = PathBuf::from(&target_path);
-
-    let py_script = r#"
-import zipfile, os, sys, pathlib
-
-src_dir = pathlib.Path(sys.argv[1])
-out_file = pathlib.Path(sys.argv[2])
-out_file.parent.mkdir(parents=True, exist_ok=True)
-
-with zipfile.ZipFile(out_file, 'w', zipfile.ZIP_DEFLATED) as zf:
-    for root, _, files in os.walk(src_dir):
-        for f in files:
-            if f.endswith(('.pyc', '.fury')) or f.startswith('.'):
-                continue
-            full_p = pathlib.Path(root) / f
-            arcname = full_p.relative_to(src_dir)
-            zf.write(full_p, arcname)
-
-print(str(out_file.resolve()))
-"#;
-
-    let output = Command::new("python3")
-        .arg("-c")
-        .arg(py_script)
-        .arg(&auto_dir)
-        .arg(&target)
-        .output()
-        .map_err(|e| ApiErr::local(format!("export script error: {e}")))?;
-
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        return Err(ApiErr::local(format!("export failed: {err}")));
-    }
-
-    Ok(target.display().to_string())
+fn import_named(
+    reader: impl Read + std::io::Seek,
+    name: &str,
+) -> Result<AutomationManifest, ApiErr> {
+    let stem = Path::new(name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    import_zip(
+        reader,
+        stem,
+        &fury_platform::dirs::data_dir().join("automations"),
+    )
 }
 
-/// Imports a .fury package from base64 data.
 #[tauri::command]
-pub async fn automations_import_b64(name: String, data_b64: String) -> Result<AutomationManifest, ApiErr> {
+pub async fn automations_import(archive_path: String) -> Result<AutomationManifest, ApiErr> {
+    import_named(
+        std::fs::File::open(&archive_path).map_err(package_error)?,
+        &archive_path,
+    )
+}
+
+#[tauri::command]
+pub async fn automations_import_b64(
+    name: String,
+    data_b64: String,
+) -> Result<AutomationManifest, ApiErr> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD
-        .decode(&data_b64)
-        .map_err(|e| ApiErr::local(format!("invalid base64: {e}")))?;
-    let temp_file = std::env::temp_dir().join(format!("import_{}_{}", uuid::Uuid::now_v7(), name));
-    std::fs::write(&temp_file, &bytes).map_err(|e| ApiErr::local(format!("failed to write temp file: {e}")))?;
-    let res = automations_import(temp_file.display().to_string()).await;
-    let _ = std::fs::remove_file(&temp_file);
-    res
+        .decode(data_b64)
+        .map_err(package_error)?;
+    import_named(std::io::Cursor::new(bytes), &name)
 }
 
-/// Exports an automation directory to a base64 encoded .fury archive.
+async fn export_zip<W: Write + std::io::Seek>(id: &str, output: W) -> Result<W, ApiErr> {
+    let auto = automations_list()
+        .await?
+        .into_iter()
+        .find(|a| a.id == id || (!a.path.is_empty() && a.path == id))
+        .ok_or_else(|| ApiErr::local("automation_not_found"))?;
+    let mut archive = zip::ZipWriter::new(output);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    if auto.is_builtin {
+        for &(name, content) in builtin::FILES {
+            archive.start_file(name, options).map_err(package_error)?;
+            archive
+                .write_all(content.as_bytes())
+                .map_err(package_error)?;
+        }
+    } else {
+        let root = Path::new(&auto.path);
+        for file in walkdir::WalkDir::new(root) {
+            let file = file.map_err(package_error)?;
+            if !file.file_type().is_file() {
+                continue;
+            }
+            let base = file.file_name().to_string_lossy();
+            if base.starts_with('.') || base.ends_with(".pyc") || base.ends_with(".fury") {
+                continue;
+            }
+            let path = file
+                .path()
+                .strip_prefix(root)
+                .map_err(package_error)?
+                .to_str()
+                .ok_or_else(|| ApiErr::local("Non-UTF8 package path"))?
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            package_path(&path)?;
+            archive.start_file(path, options).map_err(package_error)?;
+            std::io::copy(
+                &mut std::fs::File::open(file.path()).map_err(package_error)?,
+                &mut archive,
+            )
+            .map_err(package_error)?;
+        }
+    }
+    archive.finish().map_err(package_error)
+}
+
+#[tauri::command]
+pub async fn automations_export(
+    automation_id: String,
+    target_path: String,
+) -> Result<String, ApiErr> {
+    let parent = Path::new(&target_path)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent).map_err(package_error)?;
+    let mut output = tempfile::Builder::new()
+        .prefix(".export-")
+        .tempfile_in(parent)
+        .map_err(package_error)?;
+    export_zip(&automation_id, output.as_file_mut()).await?;
+    output.persist(&target_path).map_err(package_error)?;
+    Ok(target_path)
+}
+
 #[tauri::command]
 pub async fn automations_export_b64(automation_id: String) -> Result<String, ApiErr> {
     use base64::Engine;
-    let temp_file = std::env::temp_dir().join(format!("export_{}_{}.fury", uuid::Uuid::now_v7(), &automation_id));
-    let _ = automations_export(automation_id, temp_file.display().to_string()).await?;
-    let bytes = std::fs::read(&temp_file).map_err(|e| ApiErr::local(format!("failed to read exported file: {e}")))?;
-    let _ = std::fs::remove_file(&temp_file);
-    Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
+    let bytes = export_zip(&automation_id, std::io::Cursor::new(Vec::new()))
+        .await?
+        .into_inner();
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn package(entries: &[(&str, &str)]) -> std::io::Cursor<Vec<u8>> {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for &(name, content) in entries {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap()
+    }
+
     #[tokio::test]
-    async fn test_automations_list_contains_interactive_warmup() {
-        let list = automations_list().await.expect("automations_list failed");
-        assert!(!list.is_empty(), "automations list should not be empty");
-        let warmup = list.iter().find(|a| a.id == "interactive-warmup");
-        assert!(warmup.is_some(), "interactive-warmup must be present in automations_list");
-        let w = warmup.unwrap();
-        assert_eq!(w.name, "Interactive Warmup");
-        assert!(w.is_builtin);
+    async fn disabled_api_fails_before_starting_any_process() {
+        for value in ["0", "", "invalid", "65536"] {
+            assert!(enabled_api_port(Some(value))
+                .await
+                .unwrap_err()
+                .message
+                .contains("FURY_API_PORT"));
+        }
+    }
+
+    #[test]
+    fn python_path_contains_only_package_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let vendor = root.path().join("vendor");
+        std::fs::create_dir(&vendor).unwrap();
+        let paths: Vec<_> = std::env::split_paths(&python_path(root.path()).unwrap()).collect();
+        assert_eq!(paths, [vendor, root.path().to_owned()]);
+    }
+
+    const MANIFEST: &str = r#"{"name":"Test","entry":"main.py","is_builtin":true}"#;
+
+    #[test]
+    fn nested_package_requires_consent_after_import_and_rediscovery() {
+        let root = tempfile::tempdir().unwrap();
+        let bytes = package(&[
+            ("example/automation.json", MANIFEST),
+            ("example/main.py", ""),
+        ]);
+        let imported = import_zip(bytes, "example", root.path()).unwrap();
+        assert!(!imported.is_builtin);
+        let mut found = Vec::new();
+        scan_automations_dir(root.path(), &mut found);
+        assert_eq!(found.len(), 1);
+        assert!(!found[0].is_builtin);
+        assert!(validate_entry(&found[0], None).is_err());
+        assert!(validate_entry(&found[0], Some("other.py")).is_err());
+        let reviewed = review_entry(&found[0]).unwrap();
+        validate_entry(&found[0], Some(&reviewed.digest)).unwrap();
+        std::fs::write(Path::new(&found[0].path).join("main.py"), "# changed").unwrap();
+        assert!(validate_entry(&found[0], Some(&reviewed.digest)).is_err());
+    }
+
+    #[test]
+    fn invalid_member_or_manifest_cannot_escape_staging() {
+        let root = tempfile::tempdir().unwrap();
+        for name in [
+            "../escaped",
+            "/absolute",
+            "C:/file",
+            r"..\outside",
+            "aux.txt",
+            "dir/../main.py",
+        ] {
+            assert!(package_path(name).is_err(), "{name}");
+        }
+        for (manifest, extra) in [
+            (MANIFEST, "../escaped"),
+            (
+                r#"{"id":"../outside","name":"Test","entry":"main.py"}"#,
+                "extra",
+            ),
+            (r#"{"name":"Test","entry":"../main.py"}"#, "extra"),
+        ] {
+            let bytes = package(&[("automation.json", manifest), ("main.py", ""), (extra, "")]);
+            assert!(import_zip(bytes, "example", root.path()).is_err());
+            assert_eq!(root.path().read_dir().unwrap().count(), 0);
+        }
     }
 }
-
-

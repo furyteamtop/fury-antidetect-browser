@@ -327,10 +327,8 @@ export interface AutomationManifest {
   inputs?: AutomationInputDef[];
 }
 
-export interface AutomationSettings {}
-
-
 export interface RunAutomationRequest {
+  approved_digest?: string;
   automation_id: string;
   profile_ids: string[];
   proxy_mode?: string;
@@ -1512,9 +1510,8 @@ export const api = {
 
   // ---- automations --------------------------------------------------------
   automationsList: (): Promise<AutomationManifest[]> => cmd("automations_list"),
-  automationsGetSettings: (): Promise<AutomationSettings> => cmd("automations_get_settings"),
-  automationsSaveSettings: (settings: AutomationSettings): Promise<unknown> =>
-    cmd("automations_save_settings", { automation: settings }),
+  automationsReview: (automationId: string): Promise<{ source: string; digest: string }> =>
+    cmd("automations_review", { automationId }),
   automationsRun: (req: RunAutomationRequest): Promise<ActiveJobInfo> =>
     cmd("automations_run", { req }),
   automationsStop: (jobId: string): Promise<unknown> =>

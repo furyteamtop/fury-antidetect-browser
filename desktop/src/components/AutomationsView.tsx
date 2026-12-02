@@ -166,7 +166,7 @@ export function AutomationsView({
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "var(--s-3)", flexWrap: "wrap", gap: 8 }}>
         <div>
           <p style={{ margin: "0 0 4px" }}>
-            Community & built-in automations driven over Fury's Local API and CDP.
+            Imported .fury packages contain executable code. Review the package before approving its first run.
           </p>
           <span className="muted" style={{ fontSize: "0.85em" }}>
             {automations.length} automations available
@@ -506,7 +506,7 @@ export function AutomationsView({
                     ))}
                     {auto.is_builtin ? (
                       <span style={{ fontSize: "0.75em", padding: "2px 6px", borderRadius: 3, background: "var(--surface-sunken)", color: "var(--green)" }}>
-                        verified
+                        built-in
                       </span>
                     ) : (
                       <span style={{ fontSize: "0.75em", padding: "2px 6px", borderRadius: 3, background: "var(--surface-sunken)", color: "var(--accent)" }}>
@@ -596,7 +596,7 @@ export function AutomationsView({
             <div style={{ padding: "var(--s-4) var(--s-5)", overflowY: "auto", flex: 1, minHeight: 0 }}>
               <p><strong>Author:</strong> {viewingDocs.author}</p>
               <p><strong>License:</strong> {viewingDocs.licence}</p>
-              <p><strong>Path:</strong> <code>{viewingDocs.path}</code></p>
+              <p><strong>Path:</strong> <code>{viewingDocs.is_builtin ? "Shipped with Fury" : viewingDocs.path}</code></p>
               <p><strong>Entry Script:</strong> <code>{viewingDocs.entry}</code></p>
               <p><strong>Requirements:</strong> {(viewingDocs.requires || []).join(", ") || "None"}</p>
               <div style={{ marginTop: 16 }}>

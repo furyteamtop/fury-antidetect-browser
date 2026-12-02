@@ -1460,7 +1460,7 @@ dependencies = [
 
 [[package]]
 name = "fury-agent"
-version = "0.7.3"
+version = "0.7.6"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1499,7 +1499,7 @@ dependencies = [
 
 [[package]]
 name = "fury-desktop"
-version = "0.7.3"
+version = "0.7.6"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1518,16 +1518,19 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "tempfile",
  "thiserror 2.0.19",
  "tokio",
  "tracing",
  "uuid",
+ "walkdir",
  "whoami",
+ "zip",
 ]
 
 [[package]]
 name = "fury-detect"
-version = "0.7.3"
+version = "0.7.6"
 dependencies = [
  "anyhow",
  "fury-shared",
@@ -1538,7 +1541,7 @@ dependencies = [
 
 [[package]]
 name = "fury-platform"
-version = "0.7.3"
+version = "0.7.6"
 dependencies = [
  "libc",
  "sha2",
@@ -1548,7 +1551,7 @@ dependencies = [
 
 [[package]]
 name = "fury-server"
-version = "0.7.3"
+version = "0.7.6"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1575,7 +1578,7 @@ dependencies = [
 
 [[package]]
 name = "fury-shared"
-version = "0.7.3"
+version = "0.7.6"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -7126,6 +7129,7 @@ checksum = "0700e6c427aff64acdbf02e85fbfd946c2ee12319d1af013092f3a2178914ff8"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
+ "flate2",
  "getrandom 0.4.3",
  "indexmap 2.14.0",
  "libc",

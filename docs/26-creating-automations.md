@@ -5,7 +5,7 @@ built-in MCP server (`fury-agent mcp`), Playwright, Puppeteer, or standard-libra
 CDP clients. Proposed in [issue 30](https://github.com/furyteamtop/fury-antidetect-browser/issues/30).
 
 Official entries in [`examples/`](../examples/) (`api.sh`, `playwright_example.py`,
-`puppeteer_example.mjs`, `rotate.py`) form the catalogue baseline. Built-in and community
+`puppeteer_example.mjs`, `rotate.py`) form the catalogue baseline. Source files for shipped
 automations reside in [`automations/`](../automations/) (such as [`automations/interactive-warmup/`](../automations/interactive-warmup/)).
 
 ## Background & Architectural Decisions
@@ -52,7 +52,7 @@ compromising Fury's core spoofing or leaking host system attributes:
    into automation child runtimes, the execution runner (`desktop/src-tauri/src/automations.rs`)
    enforces `cmd.env_clear()`. Only explicitly sanitized variables (`PATH`, `FURY_API_PORT`,
    `FURY_PROFILE_IDS`, `FURY_HOME`, `PYTHONPATH`, `PYTHONUNBUFFERED`, `PYTHONIOENCODING`,
-   `TMPDIR`) are passed to child processes.
+   `TMPDIR`) are passed to child processes. Clearing variables with `env_clear()` is not a sandbox.
 
 ## Principles
 
@@ -80,7 +80,7 @@ compromising Fury's core spoofing or leaking host system attributes:
    clicks within the document's active visible bounds.
 
 4. **Sanitized host environment (`env_clear`).**
-   Automation runners must completely isolate the child execution environment using
+   The runner clears inherited environment variables using
    `cmd.env_clear()`. Ambient host variables (`USER`, `LOGNAME`, `SHELL`, `LANG`,
    `SSH_AUTH_SOCK`, host proxy configurations) must never leak into child processes.
    Runners supply only sanitized parameters (`PATH`, `FURY_API_PORT`, `FURY_PROFILE_IDS`,
@@ -191,11 +191,11 @@ automations/interactive-warmup/
 └── README.md           # Documentation, requirements, tested platforms
 ```
 
-Automations placed in `./automations/<name>/` or imported into the Fury application
+Built-ins come from resources compiled into Fury. Packages in the Fury application
 data directory (`~/Library/Application Support/Fury/automations/<name>/` on macOS,
 `~/.local/share/fury/automations/<name>/` on Linux, or `%APPDATA%\Fury\automations\<name>\` on Windows)
 are automatically discovered and surfaced in Fury Desktop under the **Automations** tab.
-Users can launch them across selected profiles with one click and monitor live log output.
+Users can launch them across selected profiles after reviewing imported code and monitor live log output.
 
 ### Packaging as a `.fury` File
 
@@ -208,7 +208,7 @@ Automations can be shared as a single `.fury` package file:
    cd my-automation/
    zip -r ../my-automation.fury . -x "*.pyc" -x ".*"
    ```
-4. **Importing:** In Fury Desktop, click **Import Package** and select the `.fury` file. Fury safely verifies the manifest and extracts it into the local automations directory.
+4. **Importing:** In Fury Desktop, click **Import Package** and select the `.fury` file. Fury extracts the package into the user automations directory. Before running it, review the displayed runtime, entry script and the files it loads, then explicitly approve execution. Imported code can do anything your user account can, including reading files and accessing the network.
 
 ### Review Criteria
 
@@ -219,7 +219,7 @@ Pull requests must satisfy the project's verification standards:
 * **No browser leaks on failure:** Wrapped in `with running(...)`.
 * **Clean CDP disconnect:** No `browser.close()` calls over CDP.
 * **Zero host network leaks:** No auxiliary Python/Node network calls; 100% of web traffic originates in Chromium.
-* **Sanitized runner environment:** Runner isolates the child process with `cmd.env_clear()`.
+* **Sanitized runner environment:** The runner clears inherited variables with `cmd.env_clear()`.
 * **Dynamic viewport bounds:** Cursor trajectories clamped dynamically within `window.innerWidth`/`innerHeight` without arbitrary hardcoded bounds.
 * **Trusted input events:** CDP `Input.dispatchMouseEvent`, zero synthetic `element.click()`.
 * **Verified:** Pull request records the Fury release, operating system, and verification results (`core/verify/verify-0300.py`).

@@ -427,20 +427,16 @@ impl Persona {
     /// alone. Returns whether the name changed.
     pub fn name_the_host_chip(&mut self, chip: &str) -> bool {
         const AT: &str = "Metal Renderer: ";
-        let clean = chip.strip_suffix(" (Virtual)").unwrap_or(chip).trim();
-        let plausible = clean.starts_with("Apple ")
-            && clean.len() <= 40
-            && clean.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ');
-        if self.os.name != "macOS" || !plausible {
+        if self.os.name != "macOS" || !plausible_chip(chip) {
             return false;
         }
         let r = &self.gpu.webgl_renderer;
         let Some(start) = r.find(AT).map(|i| i + AT.len()) else { return false };
         let end = r[start..].find([',', ')']).map_or(r.len(), |i| start + i);
-        if r[start..end] == *clean {
+        if r[start..end] == *chip {
             return false;
         }
-        self.gpu.webgl_renderer = format!("{}{clean}{}", &r[..start], &r[end..]);
+        self.gpu.webgl_renderer = format!("{}{chip}{}", &r[..start], &r[end..]);
         true
     }
 
@@ -1713,14 +1709,6 @@ mod tests {
         }
         assert!(!p.name_the_host_chip("Apple M5"), "already the host's");
 
-        // Virtualized Apple silicon in CI (e.g. GitHub Actions macOS runners) reports "(Virtual)"
-        let mut v = before.clone();
-        assert!(v.name_the_host_chip("Apple M1 (Virtual)"));
-        assert_eq!(
-            v.gpu.webgl_renderer,
-            "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
-        );
-
         // Anything that is not a plausible Apple chip, or not a Mac persona.
         for junk in ["", "Intel(R) Core(TM) i7", "Apple M5, Fake", "Apple M5)"] {
             let mut q = before.clone();
@@ -1745,4 +1733,11 @@ mod tests {
             p.validate().unwrap();
         }
     }
+}
+
+/// Whether a sysctl brand string is one `Persona::name_the_host_chip` will
+/// put into a renderer string: "Apple M5" is, a virtual machine's
+/// "Apple M1 (Virtual)" is not, since no real Mac's Chrome reports that.
+pub fn plausible_chip(chip: &str) -> bool {
+    chip.starts_with("Apple ") && chip.len() <= 40 && chip.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ')
 }
