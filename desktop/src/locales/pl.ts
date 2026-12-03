@@ -75,6 +75,7 @@ export const pl: Record<Key, string> = {
   "app.coreStaleHow": "{what} Profile działają na starej kompilacji, dopóki nie zaktualizujesz. Zamknij otwarte profile i naciśnij przycisk; profile pozostaną bez zmian.",
   "app.coreWhat068": "Nowa kompilacja pokazuje nazwę profilu w jego oknie, obok przycisków okna i w tytule, a WebGL odpowiada z szybkością Chrome, co sprawdza BrowserScan.",
   "app.coreWhat069": "Nowa kompilacja przekazuje stronie dane z myszy i dotyku zgodne z komputerem profilu, a nie z tym komputerem, więc ekran dotykowy nie prześwituje już przez profil, który go nie ma.",
+  "app.coreWhat0711": "Nowa kompilacja przywraca tłumaczenie: pozycja Przetłumacz w menu i propozycja przetłumaczenia strony w innym języku znowu działają.",
   "app.coreWhat054": "Nowa kompilacja odpowiada jak Chrome w trzech kolejnych miejscach: strona, która może wyświetlić lokalne czcionki, widzi tylko czcionki pokazywane przez profil, wbudowana AI jest gotowa do pobrania, a WebRTC pokazuje zwykłych kandydatów Chrome z adresem proxy zamiast żadnych.",
   "app.coreWhat0414": "W nowej kompilacji każda ramka strony podaje ten sam rozmiar okna, tak jak w Chrome. Osadzona ramka podawała wcześniej własny rozmiar plus obramowanie okna, co strona mogła porównać.",
   "app.coreWhat0412": "Nowa kompilacja wygląda bardziej jak zwykły Chrome dla narzędzi takich jak fingerprint.com: pomiary tekstu nie mają już zdradzieckich ułamków, są własne głosy Google z Chrome, a WebGL wymienia rozszerzenia w kolejności Chrome.",

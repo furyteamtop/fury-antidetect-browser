@@ -530,7 +530,10 @@ pub fn core_outdated(exe: &std::path::Path) -> Option<String> {
 /// 0.7.0 moves both to Chrome 158.0.8127.89. Half-transparent canvas pixels are
 /// one colour in getImageData and in the PNG, and the background beside a drawn
 /// shape is left alone (0030, #46). The macOS core wears Fury's icon again.
-pub const CORE_BUILD: &str = "0.7.0";
+///
+/// 0.7.11 rebuilds both: Translate is no longer switched off for want of a
+/// Google API key (0906).
+pub const CORE_BUILD: &str = "0.7.11";
 
 /// `0.2.10` as (0, 2, 10); None for anything else.
 pub fn parse_release(s: &str) -> Option<(u32, u32, u32)> {
@@ -587,12 +590,12 @@ pub fn core_stale(exe: &std::path::Path) -> Option<Option<String>> {
 #[cfg(target_os = "macos")]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = Some((
     "../Frameworks/Fury Framework.framework/Versions/Current/Fury Framework",
-    "d47de7ac726957a84ef153e4b4f1dbf4621e6ce792fa53d8369d6f1b22587cc2",
+    "33bde49ea635762709a291ebdef1fd8c56eeab42e459eefe4b271cd18f6907ef",
 ));
 #[cfg(windows)]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = Some((
     "chrome.dll",
-    "25f662fa38b8d5fde1640e4f03a8b4f98bd5b7aa7f3eb59ae7a3db27405c2692",
+    "15874aacf525ce4ca986e9a41184cce2d56a8e09a0975b0437124915c57d6afb",
 ));
 #[cfg(not(any(target_os = "macos", windows)))]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = None;
