@@ -1,0 +1,38 @@
+diff --git a/components/translate/core/browser/translate_manager.cc b/components/translate/core/browser/translate_manager.cc
+index b2943db6e1..3f0641b580 100644
+--- a/components/translate/core/browser/translate_manager.cc
++++ b/components/translate/core/browser/translate_manager.cc
+@@ -776,7 +776,32 @@ LanguageState* TranslateManager::GetLanguageState() {
+   return &language_state_;
+ }
+ 
+-bool TranslateManager::ignore_missing_key_for_testing_ = false;
++// Patch 0906. Translate works without a Google API key, so it is not turned
++// off for lacking one.
++//
++// core/args sets google_api_key = "" on purpose (0901, 0902), and Chromium
++// reads a keyless build as "translate cannot work": the menu item, the offer
++// bubble and IsAvailable() all check HasAPIKeyConfigured() and give up. A
++// tester saw it as a greyed-out "Translate" in every profile (04.12.2026);
++// real Chrome has the item enabled, so the grey item was a difference an
++// operator could see, and the feature was simply gone.
++//
++// But the premise is wrong for this build. translate_script.cc passes the key
++// to the page as translateApiKey, and with an empty one Google's own
++// translate element falls back to the public key it ships for the website
++// widget. Measured 04.12.2026: el_main.js sends
++// `"X-goog-api-key": bs || "AIzaSy...O520"`, and translate-pa answers that
++// key with 200 and a translation, where no key gets 403 and a made-up one
++// 400. So the gate only has to stop gating.
++//
++// This flag, rather than the three checks it guards: it is exactly the switch
++// Chromium's own browser tests flip to run translate without keys
++// (TranslateService::InitializeForTesting), it covers all three places at
++// once, and it is one line at rebase time. Nothing leaves the browser until
++// the user translates a page (or accepts the offer), and then the script and
++// the requests go through the profile's network context, i.e. its proxy, like
++// the page itself.
++bool TranslateManager::ignore_missing_key_for_testing_ = true;
+ 
+ // static
+ void TranslateManager::SetIgnoreMissingKeyForTesting(bool ignore) {

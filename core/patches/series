@@ -922,3 +922,9 @@
 # out like the leading buttons there; browser UI that no page can read.
 # Reads window.profileName; without it nothing is added.
 0905-profile-badge.patch
+
+# Translate without a Google API key. The keyless build greyed out "Translate"
+# in every profile (tester, 04.12.2026); Google's translate element falls back
+# to its own public key when Chromium passes none, so the gate is lifted with
+# the flag Chromium's browser tests use for the same thing.
+0906-translate-without-api-key.patch
