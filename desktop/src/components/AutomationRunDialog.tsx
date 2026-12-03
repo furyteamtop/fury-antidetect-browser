@@ -137,7 +137,7 @@ export function AutomationRunDialog({
 
   const handleRun = async () => {
     if (selectedIds.length === 0) {
-      setError("Please select at least one target profile.");
+      setError(t("auto.err.noProfile"));
       return;
     }
 
@@ -154,7 +154,7 @@ export function AutomationRunDialog({
 
     const resolvedUrls = urls.length > 0 ? urls : (customValues["custom_urls"] ? String(customValues["custom_urls"]).split(/\r?\n/).map(u => u.trim()).filter(u => u.startsWith("http")) : undefined);
     if (manifest.id === "interactive-warmup" && (!resolvedUrls || resolvedUrls.length === 0)) {
-      setError("Please provide at least one seed URL or choose a preset.");
+      setError(t("auto.err.noUrl"));
       setBusy(false);
       return;
     }
@@ -285,7 +285,7 @@ export function AutomationRunDialog({
               <label style={{ margin: 0, fontWeight: 500 }}>{field.label || key}:</label>
               {isUrlField && urlLines.length > 0 && (
                 <span className="hint" style={{ fontSize: "0.8em", color: "var(--accent)", fontWeight: 500 }}>
-                  {urlLines.length} site{urlLines.length > 1 ? "s" : ""} selected
+                  {t("auto.sitesSelected", { n: urlLines.length })}
                 </span>
               )}
             </div>
@@ -293,34 +293,34 @@ export function AutomationRunDialog({
             {isUrlField && (
               <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
                 <span style={{ fontSize: "0.78em", color: "var(--text-faint)", fontWeight: 500 }}>
-                  Demo Presets:
+                  {t("auto.presets")}
                 </span>
                 <button
                   type="button"
                   className="ghost"
                   style={{ fontSize: "0.76em", padding: "2px 8px", borderRadius: 4 }}
                   onClick={() => setCustomField(key, DEMO_URL_PRESETS.news.join("\n"))}
-                  title="Load 8 top news portals"
+                  title={t("auto.preset.newsTitle")}
                 >
-                  News (8)
+                  {t("auto.preset.news")}
                 </button>
                 <button
                   type="button"
                   className="ghost"
                   style={{ fontSize: "0.76em", padding: "2px 8px", borderRadius: 4 }}
                   onClick={() => setCustomField(key, DEMO_URL_PRESETS.store.join("\n"))}
-                  title="Load 8 top e-commerce store portals"
+                  title={t("auto.preset.storeTitle")}
                 >
-                  Store (8)
+                  {t("auto.preset.store")}
                 </button>
                 <button
                   type="button"
                   className="ghost"
                   style={{ fontSize: "0.76em", padding: "2px 8px", borderRadius: 4 }}
                   onClick={() => setCustomField(key, DEMO_URL_PRESETS.tech.join("\n"))}
-                  title="Load 9 tech and reference platforms"
+                  title={t("auto.preset.techTitle")}
                 >
-                  Tech (9)
+                  {t("auto.preset.tech")}
                 </button>
                 <button
                   type="button"
@@ -334,9 +334,9 @@ export function AutomationRunDialog({
                     fontWeight: 500,
                   }}
                   onClick={() => setCustomField(key, ALL_DEMO_URLS.join("\n"))}
-                  title="Load all 25 top sites across News, Store, and Tech"
+                  title={t("auto.preset.allTitle")}
                 >
-                  All (25 Sites)
+                  {t("auto.preset.all")}
                 </button>
                 {rawText.trim() && (
                   <button
@@ -344,9 +344,9 @@ export function AutomationRunDialog({
                     className="ghost"
                     style={{ fontSize: "0.76em", padding: "2px 8px", borderRadius: 4, marginLeft: "auto", color: "var(--text-faint)" }}
                     onClick={() => setCustomField(key, "")}
-                    title="Clear URLs"
+                    title={t("auto.clearUrls")}
                   >
-                    Clear
+                    {t("auto.clear")}
                   </button>
                 )}
               </div>
@@ -354,7 +354,7 @@ export function AutomationRunDialog({
 
             <textarea
               rows={isUrlField ? 4 : 3}
-              placeholder={field.placeholder || (isUrlField ? "Select a demo preset above or enter URLs (1 per line)" : "")}
+              placeholder={field.placeholder || (isUrlField ? t("auto.urlsPlaceholder") : "")}
               value={val}
               onChange={(e) => setCustomField(key, e.target.value)}
               style={{ width: "100%", fontFamily: "monospace", fontSize: "0.85em" }}
@@ -385,8 +385,8 @@ export function AutomationRunDialog({
   // Pre-built Target Profiles Group
   const renderProfilesSection = () => (
     <div className="settingsGroup" key="profiles_section" style={{ marginBottom: "var(--s-4)" }}>
-      <h3 style={{ margin: "0 0 4px", fontSize: 14 }}>Target Profiles</h3>
-      <p className="hint" style={{ margin: "0 0 8px" }}>Choose which profiles this automation will drive.</p>
+      <h3 style={{ margin: "0 0 4px", fontSize: 14 }}>{t("auto.targets")}</h3>
+      <p className="hint" style={{ margin: "0 0 8px" }}>{t("auto.targetsHint")}</p>
       <div
         style={{
           maxHeight: 140,
@@ -398,7 +398,7 @@ export function AutomationRunDialog({
         }}
       >
         {profiles.length === 0 ? (
-          <p className="hint" style={{ margin: "4px 0" }}>No profiles found. Create or import a profile first.</p>
+          <p className="hint" style={{ margin: "4px 0" }}>{t("auto.noProfiles")}</p>
         ) : (
           profiles.map((p) => {
             const checked = selectedIds.includes(p.id);
@@ -434,7 +434,7 @@ export function AutomationRunDialog({
             style={{ fontSize: "0.8em", padding: "2px 8px" }}
             onClick={() => setSelectedIds(profiles.map((p) => p.id))}
           >
-            Select All
+            {t("auto.selectAll")}
           </button>
           <button
             type="button"
@@ -442,10 +442,10 @@ export function AutomationRunDialog({
             style={{ fontSize: "0.8em", padding: "2px 8px" }}
             onClick={() => setSelectedIds([])}
           >
-            Clear
+            {t("auto.clear")}
           </button>
           <span className="hint" style={{ marginLeft: "auto", fontSize: "0.8em" }}>
-            {selectedIds.length} of {profiles.length} selected
+            {t("auto.selectedOf", { n: selectedIds.length, total: profiles.length })}
           </span>
         </div>
       )}
@@ -455,7 +455,7 @@ export function AutomationRunDialog({
   // Pre-built Proxy Strategy Group
   const renderProxiesSection = () => (
     <div className="settingsGroup" key="proxies_section" style={{ marginBottom: "var(--s-4)" }}>
-      <h3 style={{ margin: "0 0 6px", fontSize: 14 }}>Proxy Strategy</h3>
+      <h3 style={{ margin: "0 0 6px", fontSize: 14 }}>{t("auto.proxyTitle")}</h3>
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 8 }}>
         <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
           <input
@@ -466,7 +466,7 @@ export function AutomationRunDialog({
             checked={proxyMode === "profile"}
             onChange={() => setProxyMode("profile")}
           />
-          <span style={{ fontSize: "0.92em" }}>Use each profile's assigned proxy</span>
+          <span style={{ fontSize: "0.92em" }}>{t("auto.proxy.profile")}</span>
         </label>
         <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
           <input
@@ -477,7 +477,7 @@ export function AutomationRunDialog({
             checked={proxyMode === "bulk"}
             onChange={() => setProxyMode("bulk")}
           />
-          <span style={{ fontSize: "0.92em" }}>Bulk proxy pool (rotate across profiles)</span>
+          <span style={{ fontSize: "0.92em" }}>{t("auto.proxy.bulk")}</span>
         </label>
         <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
           <input
@@ -488,13 +488,13 @@ export function AutomationRunDialog({
             checked={proxyMode === "direct"}
             onChange={() => setProxyMode("direct")}
           />
-          <span style={{ fontSize: "0.92em" }}>Direct connection (no proxy)</span>
+          <span style={{ fontSize: "0.92em" }}>{t("auto.proxy.direct")}</span>
         </label>
       </div>
 
       {proxyMode === "direct" && (
         <div style={{ color: "var(--danger, #ef4444)", fontSize: "0.82em", marginTop: 6, display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", background: "rgba(239, 68, 68, 0.1)", borderRadius: 6 }}>
-          <span>⚠️ <strong>Host Network Leak Warning:</strong> Outbound requests will exit from this machine's real public IP address. The Fury agent will refuse launching unless the profile explicitly has direct network permission enabled.</span>
+          <span>{t("auto.proxy.directWarn")}</span>
         </div>
       )}
 
@@ -530,7 +530,7 @@ export function AutomationRunDialog({
             borderBottom: "1px solid var(--line)",
           }}
         >
-          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 620 }}>Run: {manifest.name}</h2>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 620 }}>{t("auto.runTitle", { name: manifest.name })}</h2>
           <button className="iconic" onClick={onClose}>✕</button>
         </div>
 
@@ -547,7 +547,7 @@ export function AutomationRunDialog({
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
               <span style={{ fontSize: "0.78em", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--accent)", fontWeight: 620 }}>
-                What this automation is for
+                {t("auto.whatFor")}
               </span>
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 {manifest.runtime && (
@@ -563,11 +563,11 @@ export function AutomationRunDialog({
               </div>
             </div>
             <div style={{ fontSize: "0.88em", lineHeight: 1.45, color: "var(--text)" }}>
-              {manifest.description || manifest.summary || "No description provided."}
+              {manifest.description || manifest.summary || t("auto.noDescription")}
             </div>
             {manifest.requires && manifest.requires.length > 0 && (
               <div style={{ marginTop: 6, fontSize: "0.78em", color: "var(--text-faint)" }}>
-                <strong>Prerequisites:</strong> {manifest.requires.join(", ")}
+                <strong>{t("auto.prereq")}</strong> {manifest.requires.join(", ")}
               </div>
             )}
           </div>
@@ -622,10 +622,10 @@ export function AutomationRunDialog({
               {renderProxiesSection()}
 
               <div className="settingsGroup" style={{ marginBottom: "var(--s-4)" }}>
-                <h3 style={{ margin: "0 0 6px", fontSize: 14 }}>Parameters</h3>
+                <h3 style={{ margin: "0 0 6px", fontSize: 14 }}>{t("auto.params")}</h3>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--s-3)", marginBottom: 10 }}>
                   <div>
-                    <label style={{ display: "block", marginBottom: 4, fontWeight: 500 }}>Run count / Sites:</label>
+                    <label style={{ display: "block", marginBottom: 4, fontWeight: 500 }}>{t("auto.runCount")}</label>
                     <input
                       type="number"
                       min={1}
@@ -639,11 +639,11 @@ export function AutomationRunDialog({
                       style={{ width: "100%" }}
                     />
                     <p className="hint" style={{ margin: "2px 0 0", fontSize: "0.78em" }}>
-                      Target pages per profile
+                      {t("auto.runCountHint")}
                     </p>
                   </div>
                   <div>
-                    <label style={{ display: "block", marginBottom: 4, fontWeight: 500 }}>Parallel concurrency:</label>
+                    <label style={{ display: "block", marginBottom: 4, fontWeight: 500 }}>{t("auto.concurrency")}</label>
                     <input
                       type="number"
                       min={1}
@@ -657,13 +657,13 @@ export function AutomationRunDialog({
                       style={{ width: "100%" }}
                     />
                     <p className="hint" style={{ margin: "2px 0 0", fontSize: "0.78em" }}>
-                      Parallel profiles active simultaneously
+                      {t("auto.concurrencyHint")}
                     </p>
                   </div>
                 </div>
 
                 <div style={{ marginBottom: 10 }}>
-                  <label style={{ display: "block", marginBottom: 4, fontWeight: 500 }}>Dwell time (sec per page):</label>
+                  <label style={{ display: "block", marginBottom: 4, fontWeight: 500 }}>{t("auto.dwell")}</label>
                   <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                     <div style={{ width: 110 }}>
                       <input
@@ -671,7 +671,7 @@ export function AutomationRunDialog({
                         min={1}
                         max={600}
                         style={{ width: "100%" }}
-                        placeholder="Min (12)"
+                        placeholder={t("auto.min")}
                         value={minDwell}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -679,14 +679,14 @@ export function AutomationRunDialog({
                         }}
                       />
                     </div>
-                    <span style={{ color: "var(--text-faint)", fontWeight: 500, flexShrink: 0 }}>to</span>
+                    <span style={{ color: "var(--text-faint)", fontWeight: 500, flexShrink: 0 }}>{t("auto.to")}</span>
                     <div style={{ width: 110 }}>
                       <input
                         type="number"
                         min={1}
                         max={1200}
                         style={{ width: "100%" }}
-                        placeholder="Max (25)"
+                        placeholder={t("auto.max")}
                         value={maxDwell}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -694,52 +694,52 @@ export function AutomationRunDialog({
                         }}
                       />
                     </div>
-                    <span style={{ color: "var(--text-dim)", fontSize: "0.85em", flexShrink: 0 }}>seconds per page</span>
+                    <span style={{ color: "var(--text-dim)", fontSize: "0.85em", flexShrink: 0 }}>{t("auto.secPerPage")}</span>
                   </div>
                   <p className="hint" style={{ margin: "2px 0 0", fontSize: "0.78em" }}>
-                    Randomized human dwell interval spent on each target
+                    {t("auto.dwellHint")}
                   </p>
                 </div>
 
                 <div style={{ marginBottom: 8 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
-                    <label style={{ margin: 0, fontWeight: 500 }}>Custom seed URLs (optional, one per line):</label>
+                    <label style={{ margin: 0, fontWeight: 500 }}>{t("auto.seedUrls")}</label>
                     {customUrls.trim() && (
                       <span className="hint" style={{ fontSize: "0.8em", color: "var(--accent)", fontWeight: 500 }}>
-                        {customUrls.split(/\r?\n/).filter((u) => u.trim().startsWith("http")).length} sites loaded
+                        {t("auto.sitesSelected", { n: customUrls.split(/\r?\n/).filter((u) => u.trim().startsWith("http")).length })}
                       </span>
                     )}
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
                     <span style={{ fontSize: "0.78em", color: "var(--text-faint)", fontWeight: 500 }}>
-                      Demo Presets:
+                      {t("auto.presets")}
                     </span>
                     <button
                       type="button"
                       className="ghost"
                       style={{ fontSize: "0.76em", padding: "2px 8px", borderRadius: 4 }}
                       onClick={() => setCustomUrls(DEMO_URL_PRESETS.news.join("\n"))}
-                      title="Load 8 top news portals"
+                      title={t("auto.preset.newsTitle")}
                     >
-                      News (8)
+                      {t("auto.preset.news")}
                     </button>
                     <button
                       type="button"
                       className="ghost"
                       style={{ fontSize: "0.76em", padding: "2px 8px", borderRadius: 4 }}
                       onClick={() => setCustomUrls(DEMO_URL_PRESETS.store.join("\n"))}
-                      title="Load 8 top e-commerce store portals"
+                      title={t("auto.preset.storeTitle")}
                     >
-                      Store (8)
+                      {t("auto.preset.store")}
                     </button>
                     <button
                       type="button"
                       className="ghost"
                       style={{ fontSize: "0.76em", padding: "2px 8px", borderRadius: 4 }}
                       onClick={() => setCustomUrls(DEMO_URL_PRESETS.tech.join("\n"))}
-                      title="Load 9 tech and reference platforms"
+                      title={t("auto.preset.techTitle")}
                     >
-                      Tech (9)
+                      {t("auto.preset.tech")}
                     </button>
                     <button
                       type="button"
@@ -753,9 +753,9 @@ export function AutomationRunDialog({
                         fontWeight: 500,
                       }}
                       onClick={() => setCustomUrls(ALL_DEMO_URLS.join("\n"))}
-                      title="Load all 25 top sites across News, Store, and Tech"
+                      title={t("auto.preset.allTitle")}
                     >
-                      All (25 Sites)
+                      {t("auto.preset.all")}
                     </button>
                     {customUrls.trim() && (
                       <button
@@ -763,15 +763,15 @@ export function AutomationRunDialog({
                         className="ghost"
                         style={{ fontSize: "0.76em", padding: "2px 8px", borderRadius: 4, marginLeft: "auto", color: "var(--text-faint)" }}
                         onClick={() => setCustomUrls("")}
-                        title="Clear URLs"
+                        title={t("auto.clearUrls")}
                       >
-                        Clear
+                        {t("auto.clear")}
                       </button>
                     )}
                   </div>
                   <textarea
                     rows={4}
-                    placeholder="Select a demo preset above or enter URLs (1 per line)"
+                    placeholder={t("auto.urlsPlaceholder")}
                     value={customUrls}
                     onChange={(e) => setCustomUrls(e.target.value)}
                     style={{ width: "100%", fontFamily: "monospace", fontSize: "0.85em" }}
@@ -785,7 +785,7 @@ export function AutomationRunDialog({
                     checked={background}
                     onChange={(e) => setBackground(e.target.checked)}
                   />
-                  <span style={{ fontSize: "0.9em" }}>Run in background (window opened unfocused/hidden, non-headless)</span>
+                  <span style={{ fontSize: "0.9em" }}>{t("auto.background")}</span>
                 </label>
               </div>
             </>
@@ -793,9 +793,9 @@ export function AutomationRunDialog({
         </div>
 
         <div className="modalFoot" style={{ justifyContent: "flex-end" }}>
-          <button className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="ghost" onClick={onClose} disabled={busy}>{t("ui.cancel")}</button>
           <button className="primary" onClick={handleRun} disabled={busy || (!manifest.is_builtin && !approved)}>
-            {busy ? "Starting…" : "Run Automation"}
+            {busy ? t("auto.starting") : t("auto.runButton")}
           </button>
         </div>
       </div>

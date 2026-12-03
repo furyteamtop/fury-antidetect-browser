@@ -8,7 +8,7 @@ import {
   type AutomationManifest,
   type Profile,
 } from "../api";
-import { useI18n } from "../i18n";
+import { useI18n, type Key } from "../i18n";
 import { AutomationRunDialog } from "./AutomationRunDialog";
 
 export function AutomationsView({
@@ -18,7 +18,7 @@ export function AutomationsView({
   profiles: Profile[];
   initialProfileIds?: string[];
 }) {
-  const { say } = useI18n();
+  const { say, t } = useI18n();
 
   const [automations, setAutomations] = useState<AutomationManifest[]>([]);
   const [activeJobs, setActiveJobs] = useState<ActiveJobInfo[]>([]);
@@ -95,7 +95,7 @@ export function AutomationsView({
           const base64 = res.split(",")[1];
           const imported = await api.automationsImportB64(file.name, base64);
           setAutomations((prev) => [imported, ...prev.filter((a) => a.id !== imported.id)]);
-          setImportSuccess(`Imported "${imported.name}" successfully!`);
+          setImportSuccess(t("auto.imported", { name: imported.name }));
           setTimeout(() => setImportSuccess(null), 3000);
         } catch (err: any) {
           setError(say(err));
@@ -166,11 +166,11 @@ export function AutomationsView({
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "var(--s-3)", flexWrap: "wrap", gap: 8 }}>
         <div>
           <p style={{ margin: "0 0 4px" }}>
-            Imported .fury packages contain executable code. Review the package before approving its first run.
+            {t("auto.warn")}
           </p>
           <span className="muted" style={{ fontSize: "0.85em" }}>
-            {automations.length} automations available
-            {initialProfileIds && initialProfileIds.length > 0 && ` · ${initialProfileIds.length} profiles pre-selected`}
+            {t("auto.count", { n: automations.length })}
+            {initialProfileIds && initialProfileIds.length > 0 && ` · ${t("auto.preselected", { n: initialProfileIds.length })}`}
           </span>
         </div>
 
@@ -180,7 +180,7 @@ export function AutomationsView({
             disabled={importing}
             onClick={() => fileInputRef.current?.click()}
           >
-            {importing ? "Importing…" : "⬇ Import .fury"}
+            {importing ? t("auto.importing") : t("auto.import")}
           </button>
         </div>
       </div>
@@ -207,7 +207,7 @@ export function AutomationsView({
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
             <h3 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-              <span>▶ Active Runs ({activeJobs.filter((j) => j.status === "running").length})</span>
+              <span>{t("auto.activeRuns", { n: activeJobs.filter((j) => j.status === "running").length })}</span>
             </h3>
           </div>
 
@@ -226,7 +226,7 @@ export function AutomationsView({
                   <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                     <strong
                       style={{ cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 }}
-                      title="Click to view action logs"
+                      title={t("auto.openLog")}
                       onClick={() => {
                         const found = automations.find((a) => a.id === job.automation_id || a.name.toLowerCase() === job.automation_name.toLowerCase());
                         if (found) {
@@ -254,10 +254,10 @@ export function AutomationsView({
                         fontWeight: 650,
                       }}
                     >
-                      {job.status.toUpperCase()}
+                      {t(`auto.status.${job.status}` as Key)}
                     </span>
                     <span className="muted" style={{ fontSize: "0.8em" }}>
-                      Profiles: {job.profile_ids.length > 0 ? job.profile_ids.join(", ") : "none"}
+                      {t("auto.profilesList", { list: job.profile_ids.length > 0 ? job.profile_ids.join(", ") : t("auto.none") })}
                     </span>
                   </div>
 
@@ -273,7 +273,7 @@ export function AutomationsView({
                         }
                       }}
                     >
-                      ⤢ Full View
+                      {t("auto.fullView")}
                     </button>
                     {job.status === "running" && (
                       <button
@@ -281,7 +281,7 @@ export function AutomationsView({
                         style={{ fontSize: "0.8em", padding: "2px 8px" }}
                         onClick={() => handleStop(job.id)}
                       >
-                        Stop
+                        {t("auto.stop")}
                       </button>
                     )}
                   </div>
@@ -315,7 +315,7 @@ export function AutomationsView({
       <div style={{ display: "flex", gap: "var(--s-2)", marginBottom: "var(--s-3)", flexWrap: "wrap", alignItems: "center" }}>
         <input
           type="text"
-          placeholder="Search automations by name, tag, or author..."
+          placeholder={t("auto.search")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           style={{ flex: 1, minWidth: 200 }}
@@ -337,7 +337,7 @@ export function AutomationsView({
                 fontSize: "0.85em",
               }}
             >
-              {f === "all" ? "All" : f === "builtin" ? "Built-in" : "Custom"}
+              {t(f === "all" ? "auto.filter.all" : f === "builtin" ? "auto.filter.builtin" : "auto.filter.custom")}
             </button>
           ))}
         </div>
@@ -345,9 +345,9 @@ export function AutomationsView({
 
       {/* Automations Cards Grid */}
       {loading ? (
-        <p className="muted">Loading automations…</p>
+        <p className="muted">{t("auto.loading")}</p>
       ) : filtered.length === 0 ? (
-        <p className="muted">No matching automations found.</p>
+        <p className="muted">{t("auto.noMatch")}</p>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "var(--s-3)" }}>
           {filtered.map((auto) => {
@@ -379,7 +379,7 @@ export function AutomationsView({
                       <h3
                         role="button"
                         tabIndex={0}
-                        title="Click to view action logs"
+                        title={t("auto.openLog")}
                         onClick={() => {
                           setSelectedJobId(latestJob?.id || null);
                           setViewingLogs(auto);
@@ -411,7 +411,7 @@ export function AutomationsView({
                         <span
                           role="button"
                           tabIndex={0}
-                          title="Click to view action logs"
+                          title={t("auto.openLog")}
                           onClick={() => {
                             setSelectedJobId(latestJob.id);
                             setViewingLogs(auto);
@@ -434,13 +434,13 @@ export function AutomationsView({
                             color: "#fff",
                           }}
                         >
-                          {latestJob.status.toUpperCase()}
+                          {t(`auto.status.${latestJob.status}` as Key)}
                         </span>
                       )}
                     </div>
 
                     <span className="muted" style={{ fontSize: "0.75em", background: "var(--surface-sunken)", padding: "2px 6px", borderRadius: 4 }}>
-                      by {auto.author}
+                      {t("auto.by", { author: auto.author })}
                     </span>
                   </div>
 
@@ -457,7 +457,7 @@ export function AutomationsView({
                         setSelectedJobId(latestJob.id);
                         setViewingLogs(auto);
                       }}
-                      title="Click to open live action logs"
+                      title={t("auto.openLog")}
                       style={{
                         cursor: "pointer",
                         background: "#18181b",
@@ -474,10 +474,10 @@ export function AutomationsView({
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                           <span style={{ display: "inline-block", width: 7, height: 7, borderRadius: "50%", background: "var(--green, #22c55e)", boxShadow: "0 0 6px var(--green, #22c55e)" }} />
-                          <span style={{ color: "var(--green, #22c55e)", fontWeight: 650, fontSize: "0.9em" }}>RUNNING</span>
-                          <span className="muted" style={{ fontSize: "0.85em" }}>Profiles: {latestJob.profile_ids.join(", ") || "none"}</span>
+                          <span style={{ color: "var(--green, #22c55e)", fontWeight: 650, fontSize: "0.9em" }}>{t("auto.status.running")}</span>
+                          <span className="muted" style={{ fontSize: "0.85em" }}>{t("auto.profilesList", { list: latestJob.profile_ids.join(", ") || t("auto.none") })}</span>
                         </div>
-                        <span style={{ fontSize: "0.8em", color: "var(--accent)" }}>View Logs ⤢</span>
+                        <span style={{ fontSize: "0.8em", color: "var(--accent)" }}>{t("auto.viewLog")}</span>
                       </div>
                       <div style={{ maxHeight: 60, overflow: "hidden", color: "#e4e4e7", lineHeight: 1.4 }}>
                         {latestJob.logs.slice(-3).map((line, idx) => (
@@ -506,11 +506,11 @@ export function AutomationsView({
                     ))}
                     {auto.is_builtin ? (
                       <span style={{ fontSize: "0.75em", padding: "2px 6px", borderRadius: 3, background: "var(--surface-sunken)", color: "var(--green)" }}>
-                        built-in
+                        {t("auto.tag.builtin")}
                       </span>
                     ) : (
                       <span style={{ fontSize: "0.75em", padding: "2px 6px", borderRadius: 3, background: "var(--surface-sunken)", color: "var(--accent)" }}>
-                        custom
+                        {t("auto.tag.custom")}
                       </span>
                     )}
                   </div>
@@ -520,13 +520,13 @@ export function AutomationsView({
                   <button
                     className="ghost"
                     style={{ fontSize: "0.85em" }}
-                    title="Export as .fury archive"
+                    title={t("auto.exportTitle")}
                     onClick={() => handleExport(auto)}
                   >
-                    Export
+                    {t("auto.export")}
                   </button>
                   <button className="ghost" style={{ fontSize: "0.85em" }} onClick={() => setViewingDocs(auto)}>
-                    Docs
+                    {t("auto.docs")}
                   </button>
                   <button
                     className={latestJob?.status === "running" ? "secondary" : "ghost"}
@@ -540,10 +540,10 @@ export function AutomationsView({
                       setViewingLogs(auto);
                     }}
                   >
-                    {latestJob?.status === "running" ? "● Logs" : "Logs"}
+                    {latestJob?.status === "running" ? `● ${t("auto.logs")}` : t("auto.logs")}
                   </button>
                   <button className="primary" style={{ fontSize: "0.85em" }} onClick={() => setRunningTarget(auto)}>
-                    Run…
+                    {t("auto.run")}
                   </button>
                 </div>
               </div>
@@ -594,20 +594,20 @@ export function AutomationsView({
               <button className="iconic" onClick={() => setViewingDocs(null)}>✕</button>
             </div>
             <div style={{ padding: "var(--s-4) var(--s-5)", overflowY: "auto", flex: 1, minHeight: 0 }}>
-              <p><strong>Author:</strong> {viewingDocs.author}</p>
-              <p><strong>License:</strong> {viewingDocs.licence}</p>
-              <p><strong>Path:</strong> <code>{viewingDocs.is_builtin ? "Shipped with Fury" : viewingDocs.path}</code></p>
-              <p><strong>Entry Script:</strong> <code>{viewingDocs.entry}</code></p>
-              <p><strong>Requirements:</strong> {(viewingDocs.requires || []).join(", ") || "None"}</p>
+              <p><strong>{t("auto.author")}</strong> {viewingDocs.author}</p>
+              <p><strong>{t("auto.license")}</strong> {viewingDocs.licence}</p>
+              <p><strong>{t("auto.path")}</strong> <code>{viewingDocs.is_builtin ? t("auto.shipped") : viewingDocs.path}</code></p>
+              <p><strong>{t("auto.entryLabel")}</strong> <code>{viewingDocs.entry}</code></p>
+              <p><strong>{t("auto.requirements")}</strong> {(viewingDocs.requires || []).join(", ") || t("auto.noneCap")}</p>
               <div style={{ marginTop: 16 }}>
-                <h4 style={{ margin: "0 0 6px" }}>Description & Notes</h4>
+                <h4 style={{ margin: "0 0 6px" }}>{t("auto.description")}</h4>
                 <p style={{ whiteSpace: "pre-wrap", color: "var(--text-dim)" }}>
                   {viewingDocs.description || viewingDocs.summary}
                 </p>
               </div>
             </div>
             <div className="modalFoot" style={{ justifyContent: "flex-end" }}>
-              <button className="primary" onClick={() => setViewingDocs(null)}>Close</button>
+              <button className="primary" onClick={() => setViewingDocs(null)}>{t("ui.close")}</button>
             </div>
           </div>
         </div>
@@ -653,7 +653,7 @@ export function AutomationsView({
                   <h2 style={{ margin: 0, fontSize: 17, fontWeight: 620 }}>
                     {auto.name} {auto.version && <span style={{ fontSize: "0.8em", color: "var(--muted)", fontWeight: 400 }}>v{auto.version}</span>}
                   </h2>
-                  <span style={{ fontSize: "0.82em", color: "var(--muted)" }}>Action Logs</span>
+                  <span style={{ fontSize: "0.82em", color: "var(--muted)" }}>{t("auto.logTitle")}</span>
                 </div>
                 <button className="iconic" onClick={() => setViewingLogs(null)}>✕</button>
               </div>
@@ -665,7 +665,7 @@ export function AutomationsView({
                     {/* Run Selector if multiple runs exist */}
                     {matchingJobs.length > 1 && (
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
-                        <span className="muted" style={{ fontSize: "0.82em" }}>Run History ({matchingJobs.length} sessions):</span>
+                        <span className="muted" style={{ fontSize: "0.82em" }}>{t("auto.history", { n: matchingJobs.length })}</span>
                         <select
                           value={latestJob.id}
                           onChange={(e) => setSelectedJobId(e.target.value)}
@@ -673,7 +673,7 @@ export function AutomationsView({
                         >
                           {matchingJobs.slice().reverse().map((j) => (
                             <option key={j.id} value={j.id}>
-                              {j.id.slice(0, 8)} — {j.status.toUpperCase()} ({new Date(j.started_at_ms).toLocaleTimeString()})
+                              {j.id.slice(0, 8)} · {t(`auto.status.${j.status}` as Key)} ({new Date(j.started_at_ms).toLocaleTimeString()})
                             </option>
                           ))}
                         </select>
@@ -714,14 +714,14 @@ export function AutomationsView({
                             color: "#fff",
                           }}
                         >
-                          {latestJob.status.toUpperCase()}
+                          {t(`auto.status.${latestJob.status}` as Key)}
                         </span>
                         <span className="muted" style={{ fontSize: "0.85em" }}>
-                          Profiles: {latestJob.profile_ids.length > 0 ? latestJob.profile_ids.join(", ") : "none"}
+                          {t("auto.profilesList", { list: latestJob.profile_ids.length > 0 ? latestJob.profile_ids.join(", ") : t("auto.none") })}
                         </span>
                         {latestJob.id && (
                           <span className="muted" style={{ fontSize: "0.78em" }}>
-                            (job: {latestJob.id.slice(0, 8)})
+                            {t("auto.job", { id: latestJob.id.slice(0, 8) })}
                           </span>
                         )}
                       </div>
@@ -733,7 +733,7 @@ export function AutomationsView({
                             style={{ fontSize: "0.85em", padding: "4px 12px" }}
                             onClick={() => handleStop(latestJob.id)}
                           >
-                            Stop
+                            {t("auto.stop")}
                           </button>
                         )}
                         <button
@@ -745,7 +745,7 @@ export function AutomationsView({
                             setTimeout(() => setCopySuccess(false), 2000);
                           }}
                         >
-                          {copySuccess ? "✓ Copied" : "Copy Logs"}
+                          {copySuccess ? t("auto.copied") : t("auto.copyLog")}
                         </button>
                       </div>
                     </div>
@@ -771,7 +771,7 @@ export function AutomationsView({
                       }}
                     >
                       {latestJob.logs.length === 0 ? (
-                        <div style={{ color: "#71717a" }}>Job started. Waiting for output...</div>
+                        <div style={{ color: "#71717a" }}>{t("auto.waiting")}</div>
                       ) : (
                         latestJob.logs.map((line, idx) => {
                           const isErr = line.startsWith("[err]") || line.includes("FAILED") || line.includes("error:");
@@ -798,10 +798,10 @@ export function AutomationsView({
                     }}
                   >
                     <p style={{ margin: "0 0 12px", fontSize: "1em", color: "var(--muted)" }}>
-                      No action logs recorded yet for <strong>{auto.name}</strong>.
+                      {t("auto.noLogs", { name: auto.name })}
                     </p>
                     <p style={{ margin: "0 0 16px", fontSize: "0.85em", color: "var(--text-faint)" }}>
-                      Run this automation on any profile to stream real-time logs here.
+                      {t("auto.noLogsHint")}
                     </p>
                     <button
                       className="primary"
@@ -810,7 +810,7 @@ export function AutomationsView({
                         setRunningTarget(auto);
                       }}
                     >
-                      Run {auto.name}…
+                      {t("auto.runName", { name: auto.name })}
                     </button>
                   </div>
                 )}
@@ -828,7 +828,7 @@ export function AutomationsView({
                 }}
               >
                 <span className="muted" style={{ fontSize: "0.8em" }}>
-                  {latestJob?.status === "running" ? "● Streaming live output..." : "Session ended"}
+                  {latestJob?.status === "running" ? t("auto.streaming") : t("auto.ended")}
                 </span>
                 <div style={{ display: "flex", gap: 8 }}>
                   {latestJob && latestJob.status !== "running" && (
@@ -840,11 +840,11 @@ export function AutomationsView({
                         setRunningTarget(auto);
                       }}
                     >
-                      Run Again…
+                      {t("auto.runAgain")}
                     </button>
                   )}
                   <button className="secondary" style={{ fontSize: "0.85em" }} onClick={() => setViewingLogs(null)}>
-                    Close
+                    {t("ui.close")}
                   </button>
                 </div>
               </div>
