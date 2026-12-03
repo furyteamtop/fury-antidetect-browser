@@ -155,7 +155,7 @@
   /* ---- features ---- */
   .bento { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-top: 30px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-  .card.w3 { grid-column: span 3; } .card.w2 { grid-column: span 2; }
+  .card.w3 { grid-column: span 3; } .card.w2 { grid-column: span 2; } .card.w6 { grid-column: span 6; }
   .card p { color: var(--dim); font-size: 15px; line-height: 1.55; }
   .demo { margin-top: auto; padding-top: 10px; }
   .term { background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 11px 13px; font: 12.5px/1.65 var(--mono); color: var(--dim); overflow-x: auto; white-space: pre; }
@@ -172,7 +172,7 @@
   .partner p { color: #d9b8ab; font-size: 14.5px; margin-top: 4px; }
   .partner code { color: #fff; }
   @media (max-width: 900px) { .card.w2, .card.w3 { grid-column: span 3; } }
-  @media (max-width: 640px) { .bento { grid-template-columns: minmax(0, 1fr); } .card.w2, .card.w3 { grid-column: auto; } }
+  @media (max-width: 640px) { .bento { grid-template-columns: minmax(0, 1fr); } .card.w2, .card.w3, .card.w6 { grid-column: auto; } }
 
   /* ---- AI + team, two columns ---- */
   .duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px; align-items: start; margin-top: 30px; }
@@ -360,6 +360,10 @@
       </div>
       <div class="card w3">
         <h3>[[f.match]]</h3><p>[[f.matcht]]</p>
+      </div>
+      <div class="card w6">
+        <h3>[[f.auto]]</h3><p>[[f.autot]]</p>
+        <div class="demo tags"><span>python</span><span>node</span><span>.fury</span><span>local API</span></div>
       </div>
     </div>
     <div class="partner">
