@@ -19,7 +19,8 @@
 //!
 //! Any program running as this person can reach the socket, which is why it
 //! answers only while `assistants_team` is on (the AI assistants screen) and
-//! the window is signed in. The team's own rule still applies on top: a
+//! the window is signed in -- or, without the switch, to open and close the
+//! profiles of an automation the person started here (`allowed`). The team's own rule still applies on top: a
 //! profile whose member may not export cookies has no debugging port
 //! (`deny_cdp`), so it opens for them and is refused to an assistant.
 //!
@@ -106,13 +107,32 @@ fn id_param(params: &Value) -> Result<String, ApiErr> {
         .ok_or_else(|| ApiErr::local("id is required"))
 }
 
+/// Whether a request may go further. The assistants switch opens everything
+/// here to any caller. Without it, only an automation the person started in
+/// this window, and only to open and close the profiles that run was started
+/// on (automations.rs, `running_job_holds`): the script reaches the window
+/// through the agent's local API (agent/src/http.rs), so pressing Run has to
+/// be what lets it through, or a team profile cannot be warmed from the
+/// Automations screen at all (a tester, 04.12.2026: "no such profile").
+///
+/// Any program running as this person can reach the socket and could ask
+/// for one of those profiles while the run lasts. It gets what the run was
+/// going to do anyway, to profiles the person picked; and the team's own
+/// rule still holds (`deny_cdp`).
+fn allowed(assistants_team: bool, method: &str, run_holds: bool) -> bool {
+    assistants_team || (matches!(method, "team.launch" | "team.stop") && run_holds)
+}
+
 async fn dispatch(app: &AppHandle, method: &str, params: Value) -> Result<Value, ApiErr> {
     let state = app.state::<AppState>();
-    if !state.settings.lock().unwrap().assistants_team {
+    let switch = state.settings.lock().unwrap().assistants_team;
+    let run_holds = id_param(&params).map(|id| crate::automations::running_job_holds(&id)).unwrap_or(false);
+    if !allowed(switch, method, run_holds) {
         return Err(ApiErr::coded(
             "err.aiTeamOff",
-            "Team profiles are not open to assistants on this machine. The person can turn them on \
-             in Fury, on the AI assistants screen.",
+            "Team profiles are not open to assistants or scripts on this machine. An automation started \
+             from the Fury window can open the team profiles it was started on; for anything else the \
+             person can turn team profiles on in Fury, on the AI assistants screen.",
         ));
     }
     if !commands::team_mode(&state) {
@@ -215,6 +235,16 @@ fn summary(p: &Value, here: &[String]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_run_opens_only_its_own_profiles_and_only_to_open_and_close_them() {
+        assert!(allowed(true, "team.list", false), "the switch opens everything");
+        assert!(allowed(false, "team.launch", true), "a run on this profile");
+        assert!(allowed(false, "team.stop", true));
+        assert!(!allowed(false, "team.launch", false), "no run on this profile");
+        assert!(!allowed(false, "team.list", true), "a run does not list the team");
+        assert!(!allowed(false, "team.warm", true), "nor warm through the window's own warm-up");
+    }
 
     #[test]
     fn a_team_row_leaves_without_notes_host_or_a_colleagues_address() {

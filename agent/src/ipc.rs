@@ -705,6 +705,13 @@ impl Agent {
         Ok(())
     }
 
+    /// Whether this machine's own store holds the profile. The local HTTP API
+    /// asks before a start or stop: an id it does not hold may be a team
+    /// profile, which only the Fury window can open (http.rs, `call`).
+    pub async fn has_local_profile(&self, id: &str) -> anyhow::Result<bool> {
+        Ok(self.store.profile(id).await?.is_some())
+    }
+
     /// The same dispatch the socket uses, for the local HTTP API.
     ///
     /// Deliberately the same and not a parallel surface: two implementations of

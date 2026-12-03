@@ -1862,7 +1862,8 @@ pub async fn launch(
     }))
 }
 
-/// A team profile opened for an assistant (broker.rs): the Open button's path,
+/// A team profile opened for an assistant or an automation run (broker.rs):
+/// the Open button's path,
 /// lock, bundle and keys, with the debugging port the page tools drive. Never
 /// forced: a profile a colleague has open stays theirs.
 pub(crate) async fn launch_for_assistant(
@@ -1874,6 +1875,9 @@ pub(crate) async fn launch_for_assistant(
     Ok(serde_json::json!({
         "pid": out.get("pid"),
         "ws_endpoint": out.get("ws_endpoint"),
+        // The local relay's port, as a local launch through the agent's HTTP
+        // API returns it; automations log it (interactive-warmup).
+        "relay_port": out.get("relay_port"),
         "expires_at": grant.expires_at,
     }))
 }

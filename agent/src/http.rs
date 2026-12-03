@@ -356,7 +356,7 @@ async fn handle(
         .await;
     };
 
-    match agent.dispatch_public(method, params).await {
+    match call(&agent, method, params).await {
         Ok(value) => respond(&mut stream, 200, &serde_json::json!({ "ok": true, "data": value })).await,
         Err(e) => {
             respond(
@@ -367,6 +367,59 @@ async fn handle(
             .await
         }
     }
+}
+
+/// One route's work. Start and stop of a profile this machine does not hold go
+/// to the Fury window, because that is where team profiles open.
+///
+/// The agent has no team: the session and the organisation key live in the
+/// desktop, which hands the agent one profile at a time, at launch. So a
+/// script asking the agent to start a team profile got "no such profile" --
+/// which is what a tester's Interactive Warmup printed on 04.12.2026, run from
+/// the Fury window on a profile the window itself listed. The window answers
+/// through the same socket MCP uses (desktop/src-tauri/src/broker.rs), with
+/// the same code as its Open and Stop buttons: the team's lock, the bundle,
+/// the proxy opened with the organisation key, and the upload on close.
+///
+/// Whether it answers is the window's decision, not this one's: it opens a
+/// team profile for an automation the person started there, on the profiles
+/// they chose, or for anyone while they have opened team profiles to
+/// assistants. The local store is asked first so that a local profile never
+/// costs a request to the window.
+async fn call(
+    agent: &crate::ipc::Agent,
+    method: &'static str,
+    params: serde_json::Value,
+) -> anyhow::Result<serde_json::Value> {
+    let team_method = match method {
+        "profile.launch" => "team.launch",
+        "profile.stop" => "team.stop",
+        _ => return agent.dispatch_public(method, params).await,
+    };
+    let id = params.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    if id.is_empty() || agent.has_local_profile(&id).await? {
+        return agent.dispatch_public(method, params).await;
+    }
+    let mut ask = serde_json::json!({ "id": id });
+    if team_method == "team.launch" {
+        // Debugging port always: the window opens a team profile for a
+        // caller only so that the caller can drive it.
+        ask["background"] = params.get("background").cloned().unwrap_or(serde_json::json!(false));
+    }
+    let r = crate::mcp::shell_call(team_method, ask).await.map_err(|e| {
+        anyhow::anyhow!(
+            "{id} is not a profile on this machine, and the Fury window did not open it as a team profile: {e:#}"
+        )
+    })?;
+    if r.get("already_open").and_then(|v| v.as_bool()) == Some(true) {
+        // Opened from the window, without the debugging port a script needs,
+        // or left open by an earlier run. Taking it over is not this call's
+        // place: the person may be working in it.
+        anyhow::bail!(
+            "team profile {id} is already open on this machine. Close it in the Fury window and run again"
+        );
+    }
+    Ok(r)
 }
 
 async fn read_request(stream: &mut TcpStream) -> anyhow::Result<Option<Request>> {
@@ -496,6 +549,98 @@ mod tests {
     /// The Settings switch: on listens and is remembered, a busy port is an
     /// error and nothing is remembered, off closes the port and forgets, and
     /// FURY_API_PORT is not overruled.
+    /// A start or stop for an id this machine does not hold goes to the Fury
+    /// window (a team profile, as a tester's Interactive Warmup asked for on
+    /// 04.12.2026), and a local one never touches it. A fake window stands in
+    /// for broker.rs: it records what it was asked and answers as it does.
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_team_profile_starts_and_stops_through_the_window() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let home = std::env::temp_dir().join(format!("fury-api-team-{}", std::process::id()));
+        std::fs::remove_dir_all(&home).ok();
+        std::fs::create_dir_all(&home).unwrap();
+        // SAFETY: the mutex above is what makes this single-threaded.
+        unsafe {
+            std::env::set_var("FURY_HOME", &home);
+            std::env::set_var("FURY_SHELL_SOCKET", home.join("shell.sock"));
+        }
+        let agent = crate::ipc::Agent::new().await.expect("an agent in a scratch home");
+
+        // No window: the error says where team profiles come from.
+        let err = super::call(&agent, "profile.launch", serde_json::json!({ "id": "t1" })).await.unwrap_err();
+        let err = format!("{err:#}");
+        assert!(err.contains("not a profile on this machine") && err.contains("window is not open"), "{err}");
+
+        // A window that answers, one request per connection, as shell_call makes them.
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let mut listener = fury_platform::Listener::bind(&fury_platform::shell_endpoint()).unwrap();
+        let log = seen.clone();
+        let window = tokio::spawn(async move {
+            while let Ok(stream) = listener.accept().await {
+                let (read, mut write) = stream.into_split();
+                let mut line = String::new();
+                if BufReader::new(read).read_line(&mut line).await.unwrap_or(0) == 0 {
+                    continue;
+                }
+                let req: serde_json::Value = serde_json::from_str(&line).unwrap();
+                log.lock().unwrap().push(req.clone());
+                let ok = match (req["method"].as_str(), req["params"]["id"].as_str()) {
+                    (Some("team.launch"), Some("busy")) => serde_json::json!({ "already_open": true }),
+                    (Some("team.launch"), _) => serde_json::json!({ "pid": 7, "ws_endpoint": "ws://127.0.0.1:9/x", "relay_port": 5 }),
+                    _ => serde_json::json!({ "stopped": true }),
+                };
+                let mut bytes = serde_json::to_vec(&serde_json::json!({ "id": req["id"], "ok": ok })).unwrap();
+                bytes.push(b'\n');
+                write.write_all(&bytes).await.ok();
+                write.flush().await.ok();
+            }
+        });
+
+        let r = super::call(&agent, "profile.launch", serde_json::json!({ "id": "t1", "cdp": true })).await.unwrap();
+        assert_eq!(r["ws_endpoint"], "ws://127.0.0.1:9/x", "the window's launch is the reply: {r}");
+        super::call(&agent, "profile.stop", serde_json::json!({ "id": "t1" })).await.unwrap();
+        let err = super::call(&agent, "profile.launch", serde_json::json!({ "id": "busy" })).await.unwrap_err();
+        assert!(format!("{err:#}").contains("already open"), "{err:#}");
+        {
+            let seen = seen.lock().unwrap();
+            let asked: Vec<(&str, &str)> = seen
+                .iter()
+                .map(|r| (r["method"].as_str().unwrap(), r["params"]["id"].as_str().unwrap()))
+                .collect();
+            assert_eq!(asked, [("team.launch", "t1"), ("team.stop", "t1"), ("team.launch", "busy")]);
+            assert_eq!(seen[0]["params"]["background"], false, "a warm-up runs in front");
+        }
+
+        // A profile of this machine's own stays with the agent.
+        let persona = crate::personas::all().into_iter().next().expect("a persona").id;
+        let local = agent
+            .dispatch_public(
+                "profiles.upsert",
+                serde_json::json!({
+                    "id": "", "project_id": null, "name": "local", "notes": "", "tags": [], "status": "",
+                    "persona_id": persona, "fp_seed": 0, "proxy": null, "proxy_id": null,
+                    "timezone": null, "languages": null, "overrides": {},
+                    "start_urls": [], "allow_no_proxy": false, "last_opened_at": null,
+                }),
+            )
+            .await
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let _ = super::call(&agent, "profile.stop", serde_json::json!({ "id": local })).await;
+        assert_eq!(seen.lock().unwrap().len(), 3, "a local profile never asks the window");
+
+        window.abort();
+        unsafe {
+            std::env::remove_var("FURY_SHELL_SOCKET");
+            std::env::remove_var("FURY_HOME");
+        }
+        std::fs::remove_dir_all(&home).ok();
+    }
+
     #[tokio::test]
     #[allow(clippy::await_holding_lock)]
     async fn the_settings_switch_listens_remembers_and_closes() {

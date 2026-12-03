@@ -634,6 +634,18 @@ pub async fn automations_run(req: RunRequest) -> Result<ActiveJobInfo, ApiErr> {
     Ok(job_info)
 }
 
+/// Whether an automation the person started in this window is running on
+/// this profile. The broker (broker.rs) opens and closes a team profile for
+/// such a run without the assistants switch: pressing Run on profiles chosen
+/// in the dialog is the person's say-so for those profiles, for as long as
+/// that run lasts, and for nothing else.
+pub(crate) fn running_job_holds(profile_id: &str) -> bool {
+    JOBS.lock()
+        .unwrap()
+        .values()
+        .any(|m| m.job.status == "running" && m.job.profile_ids.iter().any(|p| p == profile_id))
+}
+
 /// Stops an active automation run.
 #[tauri::command]
 pub async fn automations_stop(job_id: String) -> Result<(), ApiErr> {
@@ -1023,6 +1035,36 @@ pub async fn automations_export_b64(automation_id: String) -> Result<String, Api
 
 #[cfg(test)]
 mod tests {
+
+    /// The broker's say-so for a team profile (broker.rs, `allowed`): only a
+    /// run still going, and only on the profiles it was started on.
+    #[test]
+    fn a_run_holds_its_profiles_while_it_runs() {
+        let job = |id: &str, status: &str, profiles: &[&str]| ManagedChild {
+            child: Arc::new(Mutex::new(None)),
+            job: ActiveJobInfo {
+                id: id.into(),
+                automation_id: "interactive-warmup".into(),
+                automation_name: "Interactive Warmup".into(),
+                profile_ids: profiles.iter().map(|p| p.to_string()).collect(),
+                started_at_ms: 0,
+                status: status.into(),
+                logs: vec![],
+                error: None,
+            },
+        };
+        {
+            let mut jobs = JOBS.lock().unwrap();
+            jobs.insert("test-run".into(), job("test-run", "running", &["team-a"]));
+            jobs.insert("test-done".into(), job("test-done", "finished", &["team-b"]));
+        }
+        assert!(running_job_holds("team-a"));
+        assert!(!running_job_holds("team-b"), "a finished run lets go");
+        assert!(!running_job_holds("team-c"), "a profile no run was started on");
+        let mut jobs = JOBS.lock().unwrap();
+        jobs.remove("test-run");
+        jobs.remove("test-done");
+    }
     use super::*;
 
     fn package(entries: &[(&str, &str)]) -> std::io::Cursor<Vec<u8>> {

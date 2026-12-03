@@ -1040,10 +1040,11 @@ async fn agent_call(method: &'static str, params: Value) -> anyhow::Result<Value
     Ok(r.get("ok").cloned().unwrap_or(Value::Null))
 }
 
-/// One request to the Fury window, for a team profile (broker.rs). Nothing is
+/// One request to the Fury window, for a team profile (broker.rs); the local
+/// HTTP API sends its team starts and stops here too (http.rs). Nothing is
 /// started when it does not answer: the window is where the person signs in,
 /// and only they can open it.
-async fn shell_call(method: &'static str, params: Value) -> anyhow::Result<Value> {
+pub(crate) async fn shell_call(method: &'static str, params: Value) -> anyhow::Result<Value> {
     let endpoint = fury_platform::shell_endpoint();
     let stream = fury_platform::Stream::connect(&endpoint).await.map_err(|_| {
         anyhow::anyhow!(
