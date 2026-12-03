@@ -67,3 +67,6 @@ whoami = "1"
 base64 = "0.22"
 rand.workspace = true
 tracing.workspace = true
+tempfile = "3"
+walkdir = "2"
+zip = { version = "9.5", default-features = false, features = ["deflate-flate2"] }

@@ -15,6 +15,7 @@
 
 mod agent;
 mod assistants;
+mod automations;
 mod broker;
 mod commands;
 mod crypto;
@@ -171,6 +172,15 @@ fn main() {
             assistants::assistants_disconnect,
             assistants::assistants_install_skill,
             assistants::assistants_team,
+            automations::automations_list,
+            automations::automations_review,
+            automations::automations_run,
+            automations::automations_stop,
+            automations::automations_status,
+            automations::automations_import,
+            automations::automations_export,
+            automations::automations_import_b64,
+            automations::automations_export_b64,
             update::open_url,
             commands::set_remember_org_key,
             commands::audit,
