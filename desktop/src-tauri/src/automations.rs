@@ -179,22 +179,16 @@ fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn find_python_binary(auto_dir: &Path) -> PathBuf {
-    // 1. Check for local virtual environment inside the automation directory
-    let venv_candidates = [
-        auto_dir.join(".venv/bin/python3"),
-        auto_dir.join(".venv/bin/python"),
-        auto_dir.join("venv/bin/python3"),
-        auto_dir.join("venv/bin/python"),
-        auto_dir.join(".venv/Scripts/python.exe"),
-        auto_dir.join("venv/Scripts/python.exe"),
-    ];
-    for p in venv_candidates {
-        if p.is_file() {
-            return p;
-        }
-    }
-
+/// The interpreter an automation runs under: one installed on this machine,
+/// never one inside the package.
+///
+/// The package folder used to be searched first (`.venv/bin/python3`,
+/// `.venv/Scripts/python.exe`). An imported `.fury` is a zip from someone
+/// else, and on Windows an `.exe` in it runs as it is: the package chose the
+/// program that was started, and the approval screen never showed it.
+/// Dependencies go in the package's `vendor/` folder instead, which is on
+/// `PYTHONPATH` and covered by the approval like every other file.
+fn find_python_binary() -> PathBuf {
     if let Ok(p) = std::env::var("PYTHON3").or_else(|_| std::env::var("PYTHON")) {
         let pb = PathBuf::from(&p);
         if pb.is_file() {
@@ -234,7 +228,7 @@ fn find_python_binary(auto_dir: &Path) -> PathBuf {
                 return p;
             }
         }
-        PathBuf::from("python.exe")
+        on_host_path("python.exe").unwrap_or_else(|| PathBuf::from("python.exe"))
     }
 
     #[cfg(not(windows))]
@@ -269,8 +263,52 @@ fn find_python_binary(auto_dir: &Path) -> PathBuf {
             }
         }
 
-        PathBuf::from("python3")
+        on_host_path("python3").unwrap_or_else(|| PathBuf::from("python3"))
     }
+}
+
+/// Node, as an absolute path. The child's `PATH` is cut down to the system
+/// folders (`build_sanitized_path`), and on Windows that is `System32` and
+/// its neighbours, so a bare `node.exe` was never found there.
+fn find_node_binary() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let mut candidates = Vec::new();
+        for var in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+            if let Ok(dir) = std::env::var(var) {
+                candidates.push(PathBuf::from(dir).join("nodejs").join("node.exe"));
+            }
+        }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            candidates.push(PathBuf::from(local).join("Programs").join("nodejs").join("node.exe"));
+        }
+        if let Some(p) = on_host_path("node.exe").or_else(|| candidates.into_iter().find(|p| p.is_file())) {
+            return p;
+        }
+        PathBuf::from("node.exe")
+    }
+
+    #[cfg(not(windows))]
+    {
+        // A Finder-launched app has a short PATH, so the usual places first.
+        let candidates = ["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node"];
+        if let Some(p) = candidates.iter().map(PathBuf::from).find(|p| p.is_file()) {
+            return p;
+        }
+        on_host_path("node").unwrap_or_else(|| PathBuf::from("node"))
+    }
+}
+
+/// `name` in this process's own `PATH`, as an absolute path. Skips the
+/// Windows Store stubs in `WindowsApps`, which open the Store instead of
+/// running anything.
+fn on_host_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .filter(|dir| dir.is_absolute())
+        .filter(|dir| !dir.to_string_lossy().to_ascii_lowercase().contains("windowsapps"))
+        .map(|dir| dir.join(name))
+        .find(|p| p.is_file())
 }
 
 fn build_sanitized_path() -> String {
@@ -346,16 +384,9 @@ pub async fn automations_run(req: RunRequest) -> Result<ActiveJobInfo, ApiErr> {
         || auto.entry.ends_with(".js")
         || auto.runtime.as_deref() == Some("node");
     let mut cmd = if is_node {
-        #[cfg(windows)]
-        {
-            Command::new("node.exe")
-        }
-        #[cfg(not(windows))]
-        {
-            Command::new("node")
-        }
+        Command::new(find_node_binary())
     } else {
-        Command::new(find_python_binary(&auto_dir))
+        Command::new(find_python_binary())
     };
     // Principle 4: Isolate execution environment. Strip all ambient host variables (USER,
     // LOGNAME, SHELL, LANG, HOME, host proxies, developer tool paths, etc.) to prevent host
@@ -392,16 +423,15 @@ pub async fn automations_run(req: RunRequest) -> Result<ActiveJobInfo, ApiErr> {
         }
     }
 
-    let venv_dir = auto_dir.join(".venv");
-    if venv_dir.is_dir() {
-        cmd.env("VIRTUAL_ENV", venv_dir.display().to_string());
-    }
     cmd.current_dir(&auto_dir);
 
     if !is_node {
         cmd.arg("-u");
         cmd.env("PYTHONUNBUFFERED", "1");
         cmd.env("PYTHONIOENCODING", "utf-8");
+        // No `__pycache__` written into the package: every file in it is in
+        // the approval digest, and a run must not change what was approved.
+        cmd.env("PYTHONDONTWRITEBYTECODE", "1");
     }
 
     cmd.arg(&entry_file);
@@ -697,6 +727,49 @@ fn package_path(name: &str) -> Result<&Path, ApiErr> {
 pub struct EntryReview {
     source: String,
     digest: String,
+    /// Every file the run can load, so the approval is for what runs and
+    /// not only for the entry script.
+    files: Vec<PackageFile>,
+}
+
+#[derive(Serialize)]
+pub struct PackageFile {
+    path: String,
+    size: u64,
+}
+
+/// Every file in the package, sorted, as (path with `/`, absolute path, size).
+///
+/// All of them and not only the entry script. The package folder is the
+/// working directory and on `PYTHONPATH`, so any module in it can be imported,
+/// and a `sitecustomize.py` there runs before the entry script does. An
+/// approval that covered only the entry let all of those run unseen, and let
+/// them change afterwards without asking again.
+///
+/// A symbolic link anywhere is refused: what it points to is outside what was
+/// read here and can change after the approval.
+fn package_files(root: &Path) -> Result<Vec<(String, PathBuf, u64)>, ApiErr> {
+    let mut out = Vec::new();
+    for item in walkdir::WalkDir::new(root).follow_links(false).sort_by_file_name() {
+        let item = item.map_err(package_error)?;
+        let rel = item
+            .path()
+            .strip_prefix(root)
+            .map_err(package_error)?
+            .to_str()
+            .ok_or_else(|| ApiErr::local("Non-UTF8 package path"))?
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        if item.path_is_symlink() {
+            return Err(ApiErr::local(format!(
+                "This package contains a link ({rel}). Fury does not run packages with links: what a link points to can change after you approve it."
+            )));
+        }
+        if item.file_type().is_file() {
+            let size = item.metadata().map_err(package_error)?.len();
+            out.push((rel, item.path().to_owned(), size));
+        }
+    }
+    Ok(out)
 }
 
 fn review_entry(auto: &AutomationManifest) -> Result<EntryReview, ApiErr> {
@@ -713,7 +786,7 @@ fn review_entry(auto: &AutomationManifest) -> Result<EntryReview, ApiErr> {
             "Entry script must be a file inside the package",
         ));
     }
-    let bytes = std::fs::read(entry).map_err(package_error)?;
+    let files = package_files(&root)?;
     let mut hasher = Sha256::new();
     for value in [
         auto.id.as_str(),
@@ -724,10 +797,23 @@ fn review_entry(auto: &AutomationManifest) -> Result<EntryReview, ApiErr> {
         hasher.update(value.as_bytes());
         hasher.update([0]);
     }
-    hasher.update(&bytes);
+    // Each file as its path, its length and its bytes: with the length in,
+    // no two different packages hash the same by moving bytes between files.
+    for (rel, path, _) in &files {
+        let bytes = std::fs::read(path).map_err(package_error)?;
+        hasher.update(rel.as_bytes());
+        hasher.update([0]);
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(&bytes);
+    }
+    let source = std::fs::read(&entry).map_err(package_error)?;
     Ok(EntryReview {
-        source: String::from_utf8_lossy(&bytes).into_owned(),
+        source: String::from_utf8_lossy(&source).into_owned(),
         digest: format!("{:x}", hasher.finalize()),
+        files: files
+            .into_iter()
+            .map(|(path, _, size)| PackageFile { path, size })
+            .collect(),
     })
 }
 
@@ -981,6 +1067,42 @@ mod tests {
         validate_entry(&found[0], Some(&reviewed.digest)).unwrap();
         std::fs::write(Path::new(&found[0].path).join("main.py"), "# changed").unwrap();
         assert!(validate_entry(&found[0], Some(&reviewed.digest)).is_err());
+    }
+
+    #[test]
+    fn approval_covers_every_file_not_only_the_entry() {
+        let root = tempfile::tempdir().unwrap();
+        let bytes = package(&[
+            ("automation.json", MANIFEST),
+            ("main.py", "print('hi')"),
+            ("helper.py", ""),
+        ]);
+        let auto = import_zip(bytes, "example", root.path()).unwrap();
+        let reviewed = review_entry(&auto).unwrap();
+        let listed: Vec<_> = reviewed.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(listed, ["automation.json", "helper.py", "main.py"]);
+        validate_entry(&auto, Some(&reviewed.digest)).unwrap();
+
+        // A module beside the entry, changed after the approval.
+        std::fs::write(Path::new(&auto.path).join("helper.py"), "import os").unwrap();
+        assert!(validate_entry(&auto, Some(&reviewed.digest)).is_err());
+
+        // A file that Python runs before the entry, added after the approval.
+        let again = review_entry(&auto).unwrap();
+        std::fs::write(Path::new(&auto.path).join("sitecustomize.py"), "").unwrap();
+        assert!(validate_entry(&auto, Some(&again.digest)).is_err());
+        assert!(review_entry(&auto).unwrap().files.iter().any(|f| f.path == "sitecustomize.py"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_package_with_a_link_is_not_run() {
+        let root = tempfile::tempdir().unwrap();
+        let bytes = package(&[("automation.json", MANIFEST), ("main.py", "")]);
+        let auto = import_zip(bytes, "example", root.path()).unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", Path::new(&auto.path).join("data.txt")).unwrap();
+        assert!(review_entry(&auto).is_err());
+        assert!(validate_entry(&auto, Some("anything")).is_err());
     }
 
     #[test]

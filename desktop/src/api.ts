@@ -327,6 +327,14 @@ export interface AutomationManifest {
   inputs?: AutomationInputDef[];
 }
 
+/** What an imported package will run, for the approval in the run dialog.
+ *  The digest covers every file listed, not only the entry script. */
+export interface AutomationReview {
+  source: string;
+  digest: string;
+  files: { path: string; size: number }[];
+}
+
 export interface RunAutomationRequest {
   approved_digest?: string;
   automation_id: string;
@@ -1516,7 +1524,7 @@ export const api = {
 
   // ---- automations --------------------------------------------------------
   automationsList: (): Promise<AutomationManifest[]> => cmd("automations_list"),
-  automationsReview: (automationId: string): Promise<{ source: string; digest: string }> =>
+  automationsReview: (automationId: string): Promise<AutomationReview> =>
     cmd("automations_review", { automationId }),
   automationsRun: (req: RunAutomationRequest): Promise<ActiveJobInfo> =>
     cmd("automations_run", { req }),

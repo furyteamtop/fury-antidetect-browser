@@ -210,6 +210,25 @@ Automations can be shared as a single `.fury` package file:
    ```
 4. **Importing:** In Fury Desktop, click **Import Package** and select the `.fury` file. Fury extracts the package into the user automations directory. Before running it, review the displayed runtime, entry script and the files it loads, then explicitly approve execution. Imported code can do anything your user account can, including reading files and accessing the network.
 
+### What the approval covers
+
+A package that did not ship with Fury runs only after the person approves it in the run dialog, and the
+approval is for the exact files they saw:
+
+* **Every file, not only the entry script.** The package folder is the working directory and is on
+  `PYTHONPATH`, so any module in it can be imported, and a `sitecustomize.py` runs before the entry
+  script. The dialog lists every file, and the approval is a SHA-256 over all of them (path, length,
+  bytes). Changing, adding or removing any file asks again.
+* **No links.** A package with a symbolic link anywhere in it is not run: what the link points to is
+  outside what was approved.
+* **The interpreter is this machine's.** Python and Node are looked up among the installed ones
+  (`PYTHON3` / `PYTHON` if set, then the usual install locations, then `PATH`), never inside the
+  package. A `.venv` in a package is ignored. Put pure-Python dependencies in a `vendor/` folder in the
+  package, which is on `PYTHONPATH`.
+* **Do not write into the package folder.** Python runs with `PYTHONDONTWRITEBYTECODE=1` so that a run
+  leaves the folder as it was; logs and results belong in the temporary directory (`TMPDIR`) or wherever
+  the person chooses. A run that writes into its own folder is asked for again next time.
+
 ### Review Criteria
 
 Pull requests must satisfy the project's verification standards:

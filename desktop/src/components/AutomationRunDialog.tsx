@@ -6,6 +6,7 @@ import {
   api,
   type AutomationInputDef,
   type AutomationManifest,
+  type AutomationReview,
   type Profile,
   type RunAutomationRequest,
 } from "../api";
@@ -64,11 +65,11 @@ export function AutomationRunDialog({
   onClose: () => void;
   onStarted: (jobId: string) => void;
 }) {
-  const { say } = useI18n();
+  const { say, t } = useI18n();
 
   const [approved, setApproved] = useState(false);
 
-  const [review, setReview] = useState<{ source: string; digest: string } | null>(null);
+  const [review, setReview] = useState<AutomationReview | null>(null);
   useEffect(() => {
     let current = true;
     setReview(null);
@@ -574,11 +575,25 @@ export function AutomationRunDialog({
           {error && <div className="notice warnBar" style={{ marginBottom: "var(--s-3)" }}>{error}</div>}
 
           {!manifest.is_builtin && <section className="settingsGroup">
-            This package runs {manifest.runtime === "node" || /\.m?js$/.test(manifest.entry) ? "Node.js" : "Python"} code from <code>{manifest.path}/{manifest.entry}</code>.
-            Review the entry script and its dependencies before running. Clearing environment variables (env_clear) is not a sandbox.
-            The code can do anything your user account can.
-            {review && <details><summary>View entry script</summary><pre style={{ overflow: "auto", maxHeight: 300 }}>{review.source}</pre></details>}
-            <label><input type="checkbox" disabled={!review} checked={approved} onChange={e => setApproved(e.target.checked)} /> I approve running this package.</label>
+            <p className="hint" style={{ marginTop: 0 }}>
+              {t("auto.consent", {
+                runtime: manifest.runtime === "node" || /\.m?js$/.test(manifest.entry) ? "Node.js" : "Python",
+                path: `${manifest.path}/${manifest.entry}`,
+              })}
+            </p>
+            {review && <details>
+              <summary>{t("auto.files", { n: review.files.length })}</summary>
+              <ul style={{ margin: "4px 0", paddingInlineStart: 18, fontSize: "0.85em" }}>
+                {review.files.map((f) => (
+                  <li key={f.path}><code>{f.path}</code> <span className="hint">{f.size} B</span></li>
+                ))}
+              </ul>
+            </details>}
+            {review && <details>
+              <summary>{t("auto.entry")}</summary>
+              <pre style={{ overflow: "auto", maxHeight: 300 }}>{review.source}</pre>
+            </details>}
+            <label><input type="checkbox" disabled={!review} checked={approved} onChange={e => setApproved(e.target.checked)} /> {t("auto.approve")}</label>
           </section>}
 
           {hasDeclaredInputs ? (
