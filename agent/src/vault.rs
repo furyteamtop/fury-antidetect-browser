@@ -189,6 +189,19 @@ impl Vault {
 }
 
 fn load_or_create() -> Option<[u8; 32]> {
+    // Never the real keychain from a test build. Tests that build a whole
+    // Agent (`Agent::new`, the ipc tests) reach the vault through `open`, not
+    // `for_tests`, and every rebuild of the test binary is a new program to
+    // macOS, so "Always Allow" did not stick: a full `cargo test` asked for
+    // the login keychain password again and again (03.12.2026). A fixed key in
+    // memory seals and opens the same way and leaves nothing on the machine.
+    if cfg!(test) {
+        return Some([0x5au8; 32]);
+    }
+    from_keychain()
+}
+
+fn from_keychain() -> Option<[u8; 32]> {
     // Logged before the call, not after: on a signature the keychain does not
     // recognise this blocks until a dialog is answered, and the log is the only
     // place that says why.

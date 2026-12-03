@@ -1036,6 +1036,13 @@ mod tests {
         // else could be found in a test environment either, so what is asserted
         // is that the variable itself is no longer the thing standing in the
         // way — the lookup proceeds past it rather than returning at it.
+        //
+        // Under ENV like every other test that writes FURY_CORE. Without it,
+        // this one landed in the middle of
+        // ipc::double_launch_tests::a_launch_in_flight_refuses_a_second_one,
+        // removed the FURY_CORE that test had set, and its third launch found
+        // no core: about one full `cargo test` in three failed (03.12.2026).
+        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
         unsafe { std::env::set_var("FURY_CORE", "/nowhere/at/all") };
         let with_bad_var = super::core_binary();
         unsafe { std::env::remove_var("FURY_CORE") };
