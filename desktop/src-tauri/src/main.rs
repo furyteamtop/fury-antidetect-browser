@@ -216,6 +216,8 @@ fn main() {
             commands::parse_proxy_line,
             commands::sniff_proxy_kind,
             commands::mihomo_read,
+            commands::local_api_status,
+            commands::local_api_set,
             commands::export_cookies,
             commands::extensions,
             commands::install_extension,

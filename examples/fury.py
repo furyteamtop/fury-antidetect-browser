@@ -53,8 +53,9 @@ class Fury:
         except FileNotFoundError:
             raise SystemExit(
                 f"no {token_file}\n"
-                f"The agent writes it the first time it serves the API:\n"
-                f"  FURY_API_PORT={self.port} fury-agent serve"
+                f"The agent writes it the first time it serves the API.\n"
+                f"Turn the API on in Fury: Settings, Data, Local API.\n"
+                f"Or run the agent yourself: FURY_API_PORT={self.port} fury-agent serve"
             )
 
     def _call(self, method: str, path: str, body: dict | None = None):
@@ -79,7 +80,8 @@ class Fury:
         except urllib.error.URLError as e:
             raise SystemExit(
                 f"could not reach the agent on port {self.port} ({e.reason}).\n"
-                f"Start it with: FURY_API_PORT={self.port} fury-agent serve"
+                f"Turn it on in Fury: Settings, Data, Local API (port {self.port}),\n"
+                f"or run the agent yourself: FURY_API_PORT={self.port} fury-agent serve"
             ) from None
 
     def status(self):

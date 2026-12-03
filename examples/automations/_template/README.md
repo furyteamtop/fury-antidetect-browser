@@ -5,7 +5,7 @@ outside (which profiles it opens, which sites it visits, how long it takes).
 
 ## Needs
 
-- Fury 0.5.0 or later, with the Local API on: `FURY_API_PORT=35000`
+- Fury 0.5.0 or later, with the Local API on: Settings, Data, Local API, or `FURY_API_PORT=35000`
 - Python 3.9+ (or Node, or nothing beyond curl)
 - Anything else: libraries, an MCP client
 

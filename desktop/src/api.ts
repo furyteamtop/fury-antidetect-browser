@@ -44,6 +44,18 @@ export interface MihomoNode {
   node: string;
 }
 
+/** Where the local automation API stands. `from_env` is set when the agent
+ *  was started with FURY_API_PORT, which decides instead of Settings. */
+export interface LocalApiStatus {
+  enabled: boolean;
+  port: number | null;
+  saved_port: number | null;
+  default_port: number;
+  from_env: number | null;
+  error: string | null;
+  token_path: string;
+}
+
 export interface MihomoRead {
   nodes: MihomoNode[];
   skipped: string[];
@@ -1375,6 +1387,10 @@ export const api = {
    *  neither or both do. No credentials are sent. See relay.rs `sniff_kind`. */
   sniffProxyKind: (host: string, port: number): Promise<{ kind: "http" | "socks5" | null }> =>
     cmd("sniff_proxy_kind", { host, port }),
+  /** The local automation API's switch (agent/src/http.rs). */
+  localApiStatus: (): Promise<LocalApiStatus> => cmd<LocalApiStatus>("local_api_status"),
+  localApiSet: (enabled: boolean, port?: number | null): Promise<LocalApiStatus> =>
+    cmd<LocalApiStatus>("local_api_set", { enabled, port: port ?? null }),
   /** Mihomo nodes (VLESS, Trojan, Shadowsocks, VMess, Hysteria2, TUIC) from a
    *  subscription address or pasted text. Reads only; see
    *  agent/src/mihomo_nodes.rs. `skipped` says which lines were not nodes. */

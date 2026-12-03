@@ -808,6 +808,18 @@ impl Agent {
                 }))
             }
 
+            // The local automation API's switch, for Settings. Over this
+            // socket only: the HTTP API's routes are a fixed list without it.
+            "api.status" => Ok(crate::http::status()),
+            "api.set" => {
+                let enabled = params.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+                let port = params
+                    .get("port")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|p| u16::try_from(p).ok())
+                    .filter(|p| *p > 0);
+                crate::http::set(enabled, port).await
+            }
             "personas.list" => Ok(serde_json::to_value(crate::personas::catalogue())?),
 
             "projects.list" => Ok(serde_json::to_value(self.store.projects().await?)?),

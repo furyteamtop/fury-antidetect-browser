@@ -211,7 +211,8 @@ cargo run -p fury-agent -- launch shared/personas/windows-11-rtx4060-1920x1080.j
 
 ## Automation
 
-Six endpoints and one bearer token, off until `FURY_API_PORT` says otherwise.
+Six endpoints and one bearer token, off until you turn it on in Settings, Data, Local API
+(or start the agent with `FURY_API_PORT`).
 [examples/](examples/) has four working scripts — curl, Playwright, Puppeteer,
 and the one people actually want: run a job across every profile, one at a time,
 never leaving a browser open on a failure.

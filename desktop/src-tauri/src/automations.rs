@@ -357,7 +357,13 @@ pub async fn automations_run(req: RunRequest) -> Result<ActiveJobInfo, ApiErr> {
         .ok_or_else(|| ApiErr::local("automation_not_found"))?;
 
     validate_entry(&auto, req.approved_digest.as_deref())?;
-    let port = enabled_api_port(std::env::var("FURY_API_PORT").ok().as_deref()).await?;
+    // The port the agent is listening on, as Settings or FURY_API_PORT set
+    // it; then a knock to make sure it is really the API answering.
+    let status: serde_json::Value = crate::agent::call("api.status", serde_json::json!({}))
+        .await
+        .map_err(|_| api_unavailable())?;
+    let port = status["port"].as_u64().map(|p| p.to_string());
+    let port = enabled_api_port(Some(port.as_deref().unwrap_or("0"))).await?;
     let resources = if auto.is_builtin {
         let dir = tempfile::tempdir().map_err(package_error)?;
         for (name, content) in builtin::FILES {
@@ -691,7 +697,10 @@ fn python_path(dir: &Path) -> Result<std::ffi::OsString, ApiErr> {
 }
 
 fn api_unavailable() -> ApiErr {
-    ApiErr::local("Local API unavailable. When your profiles are closed, start fury-agent serve with FURY_API_PORT=35000, or set FURY_API_PORT to the same custom port for the agent and desktop.")
+    ApiErr::coded(
+        "auto.err.apiOff",
+        "The local API is off. Turn it on in Settings, Data, Local API; automations use it to reach your profiles.",
+    )
 }
 
 fn package_error(e: impl std::fmt::Display) -> ApiErr {
@@ -1033,7 +1042,7 @@ mod tests {
                 .await
                 .unwrap_err()
                 .message
-                .contains("FURY_API_PORT"));
+                .contains("Settings"));
         }
     }
 

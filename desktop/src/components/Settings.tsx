@@ -2,7 +2,7 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { useEffect, useRef, useState } from "react";
-import { api, type DomainList, type KeptPersona, type Shell } from "../api";
+import { api, type DomainList, type KeptPersona, type LocalApiStatus, type Shell } from "../api";
 import { RecoveryKey } from "./RecoveryKey";
 import { SecondFactor } from "./SecondFactor";
 import { languageNames, languages, useI18n, type Language } from "../i18n";
@@ -298,6 +298,8 @@ export function Settings({
 
               <CaptureMachine team={shell.mode !== "local" && shell.signed_in} />
 
+              <LocalApi />
+
               <div className="settingsGroup">
                 <h2>{t("set.thisMachine")}</h2>
                 <dl className="kv">
@@ -329,6 +331,76 @@ export function Settings({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/// The local automation API, on or off.
+///
+/// Off until somebody turns it on: a port on 127.0.0.1 is a way into every
+/// open profile for any program running as this user, and a browser that
+/// opens other people's pages all day sits on the same machine (http.rs says
+/// what keeps pages out). Turning it on takes effect at once, without
+/// restarting anything, and is remembered by the agent.
+function LocalApi() {
+  const { t, say } = useI18n();
+  const [st, setSt] = useState<LocalApiStatus | null>(null);
+  const [port, setPort] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const show = (s: LocalApiStatus) => {
+    setSt(s);
+    setPort(String(s.from_env ?? s.port ?? s.saved_port ?? s.default_port));
+  };
+  useEffect(() => {
+    api.localApiStatus().then(show, (e) => setError(say(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const apply = async (enabled: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      show(await api.localApiSet(enabled, enabled ? Number(port) || null : null));
+    } catch (e) {
+      setError(say(e));
+      api.localApiStatus().then(show, () => {});
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const portChanged = st?.enabled && Number(port) !== st.port;
+  return (
+    <div className="settingsGroup">
+      <h2>{t("lapi.title")}</h2>
+      <p>{t("lapi.hint")}</p>
+      {st?.from_env ? (
+        <p className="hint">{t("lapi.fromEnv", { port: st.from_env })}</p>
+      ) : (
+        <div className="row" style={{ maxWidth: 420, alignItems: "center" }}>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", whiteSpace: "nowrap" }}>
+            <input type="checkbox" checked={!!st?.enabled} disabled={busy || !st}
+              onChange={(e) => void apply(e.target.checked)} />
+            {t("lapi.on")}
+          </label>
+          <input style={{ width: 92 }} value={port} inputMode="numeric" disabled={busy || !st}
+            aria-label={t("lapi.port")}
+            onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} />
+          {portChanged && (
+            <button disabled={busy || !port} onClick={() => void apply(true)}>{t("lapi.apply")}</button>
+          )}
+        </div>
+      )}
+      {st?.enabled && st.port && <p className="hint">{t("lapi.listening", { port: st.port })}</p>}
+      {st && (
+        <p className="hint">
+          {t("lapi.token")} <code style={{ userSelect: "all" }}>{st.token_path}</code>
+        </p>
+      )}
+      {(error || st?.error) && <p className="error">{error ?? st?.error}</p>}
+      <p className="hint">{t("lapi.risk")}</p>
     </div>
   );
 }

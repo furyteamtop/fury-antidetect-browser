@@ -6,7 +6,8 @@ not, and four working examples.
 ## Turning it on
 
 The API is **off**. Not off-by-default-in-a-config — nothing binds a port until
-you say so:
+you say so. In the app: Settings, Data, Local API, Turn on (port 35000 unless you
+change it). Without the app, start the agent yourself:
 
 ```bash
 FURY_API_PORT=35000 fury-agent serve

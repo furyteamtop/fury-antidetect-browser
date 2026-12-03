@@ -3613,6 +3613,21 @@ pub async fn sniff_proxy_kind(host: String, port: u16) -> R<serde_json::Value> {
     .await?)
 }
 
+/// The local automation API's switch (agent/src/http.rs): whether it is on,
+/// on which port, and whether FURY_API_PORT decides instead.
+#[tauri::command]
+pub async fn local_api_status() -> R<serde_json::Value> {
+    Ok(crate::agent::call("api.status", serde_json::json!({})).await?)
+}
+
+/// Turn the local API on (at `port`, or the last one used, or 35000) or off.
+/// The agent listens first and only then remembers the choice, so a port
+/// another program holds comes back as an error.
+#[tauri::command]
+pub async fn local_api_set(enabled: bool, port: Option<u16>) -> R<serde_json::Value> {
+    Ok(crate::agent::call("api.set", serde_json::json!({ "enabled": enabled, "port": port })).await?)
+}
+
 /// Mihomo nodes from a subscription address or pasted text (a Clash config,
 /// a base64 list, share links). Nothing is saved: the dialog saves the ones
 /// picked through `save_proxy`, the same way for this machine and a team.

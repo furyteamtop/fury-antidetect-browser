@@ -41,7 +41,7 @@ use tokio::net::{TcpListener, TcpStream};
 /// The conventional port for the automation API.
 ///
 /// Nothing binds it by default — the API is off until `FURY_API_PORT` says
-/// otherwise ([`crate::api_port`]). This is the number the examples and the
+/// otherwise ([`env_port`], or the switch in Settings). This is the number the examples and the
 /// documentation use, so that scripts agree with each other.
 ///
 /// Not one of the competitors' numbers: a script pointed at the wrong product
@@ -75,11 +75,172 @@ pub fn token() -> anyhow::Result<String> {
     Ok(token)
 }
 
+// ---------------------------------------------------------------------------
+// On and off
+//
+// The API used to exist only when the agent was started with FURY_API_PORT,
+// which no one using the app can do: the desktop starts the agent. Now it is a
+// switch in Settings. Still off until somebody turns it on, for the reason at
+// the top of this file; turning it on binds here and now, without restarting
+// the agent (a restart would cut off open profiles), and the choice is kept in
+// `local-api.json` beside the token so the next agent start brings it back.
+//
+// FURY_API_PORT, when set, still wins: it is how developers and the examples
+// run it, and Settings says so instead of fighting it.
+//
+// Not reachable over HTTP: the routes below are a fixed list, and this is not
+// on it. Only the shell's socket switches the API.
+
+/// Where the choice is kept. Present means on, at that port.
+pub fn settings_path() -> std::path::PathBuf {
+    crate::paths::data_dir().join("local-api.json")
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Saved {
+    port: u16,
+}
+
+fn saved_port() -> Option<u16> {
+    let text = std::fs::read_to_string(settings_path()).ok()?;
+    serde_json::from_str::<Saved>(&text).ok().map(|s| s.port).filter(|p| *p > 0)
+}
+
+/// `FURY_API_PORT=35000` turns it on; `0` and anything unparseable leave it
+/// to Settings, so a typo fails closed.
+pub fn env_port() -> Option<u16> {
+    std::env::var("FURY_API_PORT")
+        .ok()
+        .and_then(|v| v.trim().parse::<u16>().ok())
+        .filter(|p| *p > 0)
+}
+
+struct Live {
+    port: u16,
+    task: tokio::task::JoinHandle<()>,
+}
+
+#[derive(Default)]
+struct Switch {
+    agent: Option<std::sync::Weak<crate::ipc::Agent>>,
+    live: Option<Live>,
+    /// Why the last attempt to listen failed, for Settings to say.
+    error: Option<String>,
+}
+
+static SWITCH: std::sync::Mutex<Switch> = std::sync::Mutex::new(Switch { agent: None, live: None, error: None });
+
+fn switch() -> std::sync::MutexGuard<'static, Switch> {
+    SWITCH.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// At agent start: remember the agent, and listen if FURY_API_PORT or
+/// Settings says so.
+pub async fn start(agent: &Arc<crate::ipc::Agent>) {
+    switch().agent = Some(Arc::downgrade(agent));
+    if let Some(port) = env_port().or_else(saved_port) {
+        if let Err(e) = listen(port).await {
+            tracing::error!(port, error = %format!("{e:#}"), "the local API could not start");
+            switch().error = Some(format!("{e:#}"));
+        }
+    }
+}
+
+async fn listen(port: u16) -> anyhow::Result<()> {
+    let agent = switch()
+        .agent
+        .as_ref()
+        .and_then(std::sync::Weak::upgrade)
+        .ok_or_else(|| anyhow::anyhow!("the agent is not running"))?;
+    let token = token()?;
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|e| anyhow::anyhow!("port {port} on 127.0.0.1 is not free ({e})"))?;
+    stop();
+    let task = tokio::spawn(async move {
+        if let Err(e) = serve_on(listener, agent, token).await {
+            tracing::error!(error = %e, "the local API stopped");
+        }
+    });
+    let mut s = switch();
+    s.live = Some(Live { port, task });
+    s.error = None;
+    Ok(())
+}
+
+fn stop() {
+    if let Some(live) = switch().live.take() {
+        live.task.abort();
+        tracing::info!(port = live.port, "local automation API closed");
+    }
+}
+
+/// What Settings shows.
+pub fn status() -> serde_json::Value {
+    let s = switch();
+    serde_json::json!({
+        "enabled": s.live.is_some(),
+        "port": s.live.as_ref().map(|l| l.port),
+        "saved_port": saved_port(),
+        "default_port": DEFAULT_PORT,
+        "from_env": env_port(),
+        "error": s.error,
+        "token_path": token_path().display().to_string(),
+    })
+}
+
+/// Settings' switch. Listening comes first and the choice is written only once
+/// it works, so a busy port is reported and nothing claims the API is on.
+///
+/// Boxed with a named type because the call is circular at the type level:
+/// the API it starts dispatches IPC, and IPC is where this is called from.
+pub fn set(
+    enabled: bool,
+    port: Option<u16>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<serde_json::Value>> + Send>> {
+    Box::pin(set_inner(enabled, port))
+}
+
+async fn set_inner(enabled: bool, port: Option<u16>) -> anyhow::Result<serde_json::Value> {
+    if let Some(p) = env_port() {
+        anyhow::bail!("FURY_API_PORT={p} is set for the agent, which decides instead of Settings");
+    }
+    if enabled {
+        let port = port.or_else(saved_port).unwrap_or(DEFAULT_PORT);
+        anyhow::ensure!(port >= 1024, "use a port from 1024 up");
+        let already = switch().live.as_ref().map(|l| l.port) == Some(port);
+        if !already {
+            if let Err(e) = listen(port).await {
+                switch().error = Some(format!("{e:#}"));
+                return Err(e);
+            }
+        }
+        std::fs::write(settings_path(), serde_json::to_vec(&Saved { port })?)?;
+        tracing::info!(port, "local automation API turned on in Settings");
+    } else {
+        stop();
+        switch().error = None;
+        match std::fs::remove_file(settings_path()) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        tracing::info!("local automation API turned off in Settings");
+    }
+    Ok(status())
+}
+
+/// For FURY_API_PORT callers that start the API themselves (tests).
+#[allow(dead_code)]
 pub async fn serve(agent: Arc<crate::ipc::Agent>, port: u16) -> anyhow::Result<()> {
     let token = token()?;
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+    serve_on(listener, agent, token).await
+}
+
+async fn serve_on(listener: TcpListener, agent: Arc<crate::ipc::Agent>, token: String) -> anyhow::Result<()> {
     tracing::info!(
-        port,
+        port = listener.local_addr().map(|a| a.port()).unwrap_or(0),
         token = %token_path().display(),
         "local automation API listening"
     );
@@ -330,5 +491,55 @@ mod tests {
         assert!(ok("127.0.0.1"));
         assert!(!ok("api.attacker.example:35000"));
         assert!(!ok("fury.local:35000"));
+    }
+
+    /// The Settings switch: on listens and is remembered, a busy port is an
+    /// error and nothing is remembered, off closes the port and forgets, and
+    /// FURY_API_PORT is not overruled.
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn the_settings_switch_listens_remembers_and_closes() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let home = std::env::temp_dir().join(format!("fury-api-switch-{}", std::process::id()));
+        std::fs::remove_dir_all(&home).ok();
+        // SAFETY: the mutex above is what makes this single-threaded.
+        unsafe {
+            std::env::set_var("FURY_HOME", &home);
+            std::env::remove_var("FURY_API_PORT");
+        }
+        let agent = crate::ipc::Agent::new().await.expect("an agent in a scratch home");
+        super::start(&agent).await;
+        assert_eq!(super::status()["enabled"], false, "off until asked for");
+
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let on = super::set(true, Some(free)).await.unwrap();
+        assert_eq!(on["enabled"], true);
+        assert_eq!(on["port"], free);
+        assert!(tokio::net::TcpStream::connect(("127.0.0.1", free)).await.is_ok(), "listening");
+        assert_eq!(super::saved_port(), Some(free), "remembered for the next start");
+
+        // A port something else holds: refused, and the switch stays where it was.
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let busy = held.local_addr().unwrap().port();
+        let err = super::set(true, Some(busy)).await.unwrap_err();
+        assert!(format!("{err:#}").contains("not free"), "{err:#}");
+        assert_eq!(super::saved_port(), Some(free), "a failed switch writes nothing");
+        assert!(tokio::net::TcpStream::connect(("127.0.0.1", free)).await.is_ok(), "still on the old port");
+
+        let off = super::set(false, None).await.unwrap();
+        assert_eq!(off["enabled"], false);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(tokio::net::TcpStream::connect(("127.0.0.1", free)).await.is_err(), "closed");
+        assert!(!super::settings_path().exists(), "forgotten");
+
+        // SAFETY: still under the mutex.
+        unsafe { std::env::set_var("FURY_API_PORT", "35000") };
+        assert!(super::set(true, Some(free)).await.is_err(), "FURY_API_PORT decides");
+        unsafe {
+            std::env::remove_var("FURY_API_PORT");
+            std::env::remove_var("FURY_HOME");
+        }
+        drop(held);
+        std::fs::remove_dir_all(&home).ok();
     }
 }

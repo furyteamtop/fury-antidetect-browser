@@ -27,7 +27,7 @@ As documented in [26 — Creating Automations & Preserving Anonymity](../../docs
 ## Requirements
 
 - Python 3.9+
-- Fury running with Local API enabled: `FURY_API_PORT=35000 fury-agent serve`
+- Fury with the Local API on: Settings, Data, Local API (or `FURY_API_PORT=35000 fury-agent serve`)
 
 ---
 
