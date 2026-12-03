@@ -88,6 +88,12 @@ smoltcp = { version = "0.12", default-features = false, features = [
     "socket-dns",
 ] }
 base64 = "0.22"
+# Mihomo nodes (mihomo.rs, mihomo_nodes.rs): a Clash subscription is YAML,
+# and the Windows build of Mihomo ships as a .zip. serde_yaml_ng is the
+# maintained fork of the archived serde_yaml; zip is already in the lock
+# through the desktop shell.
+serde_yaml_ng = "0.10"
+zip = { version = "9.5", default-features = false, features = ["deflate-flate2"] }
 # Issue #4: the checker field also takes a local MMDB path, consulted for
 # country/timezone once the exit IP is known. The file is never bundled.
 maxminddb = { version = "0.28", features = ["mmap"] }

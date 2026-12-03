@@ -120,6 +120,22 @@ async fn check_failure(upstream: &crate::relay::Upstream, endpoint: &str, e: Opt
     // or a blocked port all look like silence, because the peer drops a
     // handshake it cannot authenticate without a word. And "try the other
     // type (socks5 / http)" means nothing for a tunnel.
+    // A Mihomo node: Mihomo itself answers on loopback, so a failure is the
+    // node's (a wrong UUID or password, an expired subscription, a server
+    // that is down or blocked), and "try socks5 / http" would send the
+    // operator to the wrong place.
+    if let crate::relay::Upstream::Mihomo(_) = upstream {
+        return match crate::relay::explain(upstream.clone(), endpoint).await {
+            Some(RelayError::ConnectRejected { reason, .. }) => {
+                ("mihomoNode", format!("Mihomo could not get through this node ({reason})."))
+            }
+            Some(other) => ("mihomoNode", format!("The node failed ({other}).")),
+            None => match e {
+                Some(e) => reqwest_failure(e),
+                None => ("other", "The check failed: the IP checker answered 502 Bad Gateway.".into()),
+            },
+        };
+    }
     if let crate::relay::Upstream::WireGuard(tunnel, _) = upstream {
         // Asked of the tunnel rather than read off the error: the resolver
         // inside the tunnel gives up before the check's own timeout, so a
@@ -1438,6 +1454,31 @@ impl Agent {
                     }
                 }
                 Ok(json!({ "saved": saved, "rejected": rejected }))
+            }
+
+            // Mihomo nodes out of a subscription address or pasted text (a
+            // Clash config, a base64 list, share links). Read only: nothing is
+            // saved here, because the desktop saves proxies through the same
+            // path whether they are this machine's or a team's. Each node
+            // comes back with the URL that carries it (`mihomo::url`).
+            "proxies.mihomoRead" => {
+                let text = match params.get("url").and_then(|v| v.as_str()).filter(|u| !u.trim().is_empty()) {
+                    Some(url) => crate::mihomo_nodes::fetch(url).await?,
+                    None => str_param(&params, "text")?,
+                };
+                let parsed = crate::mihomo_nodes::parse(&text);
+                let nodes: Vec<serde_json::Value> = parsed
+                    .nodes
+                    .iter()
+                    .map(|n| json!({
+                        "name": n.name(),
+                        "kind": n.kind(),
+                        "server": n.server(),
+                        "port": n.port(),
+                        "node": n.to_json(),
+                    }))
+                    .collect();
+                Ok(json!({ "nodes": nodes, "skipped": parsed.skipped }))
             }
 
             // Which protocol a pasted `host:port:user:pass` speaks. Talks only

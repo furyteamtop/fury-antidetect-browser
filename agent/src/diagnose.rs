@@ -94,7 +94,13 @@ pub async fn run(url: &str, checker_url: Option<&str>) -> Report {
             // A WireGuard config that does not parse is not "not a proxy
             // address": the address is fine, the pasted file is what is wrong,
             // and the parser's message says which line.
-            let code = if url.starts_with("wireguard://") { "wg_config" } else { "not_a_proxy" };
+            let code = if url.starts_with("wireguard://") {
+                "wg_config"
+            } else if url.starts_with("mihomo://") {
+                "mihomo_node"
+            } else {
+                "not_a_proxy"
+            };
             steps.push(step("parse", false, None, e.to_string(), Some(code)));
             return Report { ok: false, steps, exit: Exit::default(), notes };
         }
@@ -133,6 +139,19 @@ pub async fn run(url: &str, checker_url: Option<&str>) -> Report {
                     format!("nothing answered on {host}:{port} within 8 s"),
                     Some("timeout"),
                 ));
+                return Report { ok: false, steps, exit: Exit::default(), notes };
+            }
+        }
+    } else if let Upstream::Mihomo(shared) = &upstream {
+        // Not a TCP knock on the node's server: Hysteria2 and TUIC are UDP,
+        // and a closed TCP port there would be a false alarm. What can fail
+        // first is Mihomo itself (the download on first use, or a node it
+        // will not accept), so that is this step.
+        let started = Instant::now();
+        match shared.socks().await {
+            Ok(_) => steps.push(step("reach", true, Some(started), format!("Mihomo {} is running for this node", crate::mihomo::VERSION), None)),
+            Err(e) => {
+                steps.push(step("reach", false, Some(started), format!("{e:#}"), Some("mihomo_start")));
                 return Report { ok: false, steps, exit: Exit::default(), notes };
             }
         }
@@ -265,6 +284,7 @@ fn describe(u: &Upstream) -> String {
             format!("socks5 proxy {host}:{port}{}", if auth.is_some() { ", with credentials" } else { ", no credentials" })
         }
         Upstream::WireGuard(..) => "WireGuard tunnel".to_string(),
+        Upstream::Mihomo(m) => format!("Mihomo {} node {}:{}", m.node().kind(), m.node().server(), m.node().port()),
         Upstream::Direct => "no proxy: this machine's own address".to_string(),
     }
 }
@@ -272,7 +292,7 @@ fn describe(u: &Upstream) -> String {
 fn host_port(u: &Upstream) -> Option<(&str, u16)> {
     match u {
         Upstream::Http { host, port, .. } | Upstream::Socks5 { host, port, .. } => Some((host.as_str(), *port)),
-        Upstream::WireGuard(..) | Upstream::Direct => None,
+        Upstream::WireGuard(..) | Upstream::Mihomo(..) | Upstream::Direct => None,
     }
 }
 

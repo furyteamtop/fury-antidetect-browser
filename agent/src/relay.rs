@@ -111,6 +111,13 @@ pub enum Upstream {
     /// resolver what the profile is about to visit is the leak, whatever
     /// carries the bytes afterwards.
     WireGuard(std::sync::Arc<crate::wg_stack::Shared>, crate::syn_shape::Os),
+
+    /// A Mihomo node (VLESS, Trojan, Shadowsocks, Hysteria2, ...): a Mihomo
+    /// process on this machine for the node, which the relay reaches as a
+    /// SOCKS5 proxy on loopback with its own login (`mihomo::Shared`). Names
+    /// go to it unresolved, as to any SOCKS5 upstream, and it hands them to
+    /// the node.
+    Mihomo(std::sync::Arc<crate::mihomo::Shared>),
 }
 
 /// How long to wait for the proxy's TCP handshake.
@@ -246,6 +253,9 @@ impl Relay {
             // naming the exit is a courtesy, not a contract, so "wireguard" is
             // the honest answer rather than an address dug out for display.
             Upstream::WireGuard(..) => return "wireguard".to_string(),
+            // The node's server is in its config, not a secret, but the kind
+            // is what tells the operator which of their proxies this is.
+            Upstream::Mihomo(m) => return format!("mihomo {}", m.node().kind()),
             // Named on the start page in the plainest words available, because
             // this is the one mode where the answer to "where does this come
             // out" is "here", and an operator who forgot they ticked it should
@@ -483,6 +493,19 @@ impl Relay {
                     socks5_connect(&mut s, host, port, auth.as_ref()),
                 )
                 .await?;
+                Ok(Conn::Tcp(s))
+            }
+            // Mihomo on loopback, started for this node if it is not running.
+            // A node that refuses the connection comes back as Mihomo's
+            // SOCKS5 failure, so the kill switch is the same 502.
+            Upstream::Mihomo(shared) => {
+                let socks = shared.socks().await.map_err(|e| RelayError::ConnectRejected {
+                    target: format!("{host}:{port}"),
+                    reason: format!("{e:#}"),
+                })?;
+                let auth = Credentials { username: socks.username, password: socks.password };
+                let mut s = connect_upstream("127.0.0.1", socks.port).await?;
+                handshake("SOCKS5", socks5_connect(&mut s, host, port, Some(&auth))).await?;
                 Ok(Conn::Tcp(s))
             }
             // No handshake: there is no proxy to greet. But this is the one

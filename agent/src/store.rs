@@ -69,8 +69,9 @@ pub struct Credential {
 pub struct Proxy {
     pub id: String,
     pub name: String,
-    /// "http" | "https" | "socks5" | "wireguard". For "wireguard" the whole
-    /// .conf is in `password` and host/port are its Endpoint, for display.
+    /// "http" | "https" | "socks5" | "wireguard" | "mihomo". For "wireguard"
+    /// the whole .conf is in `password` and host/port are its Endpoint, for
+    /// display; for "mihomo" the node's settings as JSON, and its server.
     pub kind: String,
     pub host: String,
     pub port: u16,
@@ -115,6 +116,11 @@ impl Proxy {
         // the same way (`wireguard::url`).
         if self.kind == "wireguard" {
             return crate::wireguard::url(self.password.as_deref().unwrap_or(""), &self.host, self.port);
+        }
+        // A Mihomo node the same way: the node's settings as JSON where the
+        // password goes (`mihomo::url`).
+        if self.kind == "mihomo" {
+            return crate::mihomo::url(self.password.as_deref().unwrap_or(""), &self.host, self.port);
         }
         match (&self.username, &self.password) {
             (Some(u), Some(p)) => format!("{}://{u}:{p}@{}:{}", self.kind, self.host, self.port),

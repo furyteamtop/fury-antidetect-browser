@@ -29,6 +29,8 @@ mod import_antidetect;
 mod install_core;
 mod ipc;
 mod mcp;
+mod mihomo;
+mod mihomo_nodes;
 mod launcher;
 mod mirror;
 mod paths;
@@ -941,6 +943,12 @@ pub fn parse_upstream(url: &str) -> anyhow::Result<Upstream> {
             let auth = auth.ok_or_else(|| anyhow::anyhow!("a wireguard:// URL carries its config"))?;
             let config = wireguard::from_url_secret(&auth.password)?;
             Upstream::WireGuard(wg_stack::Shared::for_config(config), syn_shape::Os::Windows)
+        }
+        // The node rides in the password, like WireGuard's config
+        // (`mihomo::url`); host and port are its server, for display.
+        "mihomo" => {
+            let auth = auth.ok_or_else(|| anyhow::anyhow!("a mihomo:// URL carries its node"))?;
+            Upstream::Mihomo(mihomo::Shared::for_node(mihomo::from_url_secret(&auth.password)?))
         }
         other => anyhow::bail!("unsupported proxy scheme {other:?}"),
     })
