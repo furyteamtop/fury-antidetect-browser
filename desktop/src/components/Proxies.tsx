@@ -9,6 +9,7 @@ import { useI18n } from "../i18n";
 import { useAsk } from "./Ask";
 import { ProxyForm, addedByMe, proxyLock } from "./ProxyForm";
 import { ProxyPaste } from "./ProxyPaste";
+import { MihomoImport } from "./MihomoImport";
 import { PartnerCard } from "./Partner";
 import { sortRows, useSort } from "../sort";
 import { SortTh } from "./SortTh";
@@ -50,6 +51,7 @@ export function Proxies({
   const [rows, setRows] = useState<LocalProxy[]>([]);
   const [editing, setEditing] = useState<LocalProxy | null | undefined>(undefined);
   const [pasting, setPasting] = useState(false);
+  const [subscribing, setSubscribing] = useState(false);
   const [shopping, setShopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
@@ -132,6 +134,7 @@ export function Proxies({
           {t("px.newOne")}
         </button>
         <button onClick={() => setPasting(true)}>{t("pp.paste")}</button>
+        <button onClick={() => setSubscribing(true)}>{t("mh.importButton")}</button>
         {canCheck && rows.length > 0 && (
           <button className="ghost" disabled={checking !== null} onClick={() => void checkAll()}>
             {checking ? t("px.checkingN", { done: checking.done, total: checking.total }) : t("px.checkAll", { n: rows.length })}
@@ -312,6 +315,10 @@ export function Proxies({
 
       {pasting && (
         <ProxyPaste onClose={() => setPasting(false)} onSaved={() => void load()} />
+      )}
+
+      {subscribing && (
+        <MihomoImport onClose={() => setSubscribing(false)} onSaved={() => void load()} />
       )}
     </>
   );

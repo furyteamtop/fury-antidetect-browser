@@ -10,10 +10,16 @@
  *  A WireGuard proxy has no login: its secret is the whole .conf, kept where a
  *  password goes, and the URL carries it there as unpadded base64url —
  *  `wireguard://wg:<conf>@<endpoint>`. The agent (`wireguard::url`) and the
- *  shell (`commands.rs::proxy_url`) build the same string. */
+ *  shell (`commands.rs::proxy_url`) build the same string. A Mihomo node
+ *  (VLESS, Trojan, ...) rides the same way as `mihomo://node:<JSON>@<server>`. */
 export function proxyUrl(kind: string, host: string, port: number | string, user?: string | null, pass?: string | null): string {
   if (kind === "wireguard") {
     return `wireguard://wg:${base64url(pass ?? "")}@${host.trim()}:${Number(port)}`;
+  }
+  // A Mihomo node the same way: its settings as JSON in the password slot
+  // (agent/src/mihomo.rs `url`).
+  if (kind === "mihomo") {
+    return `mihomo://node:${base64url(pass ?? "")}@${host.trim()}:${Number(port)}`;
   }
   const auth = user ? `${user}:${pass ?? ""}@` : "";
   return `${kind}://${auth}${host.trim()}:${Number(port)}`;

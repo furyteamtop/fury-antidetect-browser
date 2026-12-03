@@ -6,8 +6,9 @@ import { useI18n } from "../i18n";
 import { spreadPastedProxy } from "../proxyLine";
 import { proxyUrl, wgEndpoint } from "../proxyUrl";
 import { WireGuardConf } from "./WireGuardConf";
+import { MihomoNodeField } from "./MihomoNodeField";
 import { SUGGESTED } from "../status";
-import { api, type DomainList, type LocalProxy, type MachineOverrides, type Persona, type Preview, type Profile, type Project } from "../api";
+import { api, type DomainList, type LocalProxy, type MachineOverrides, type MihomoNode, type Persona, type Preview, type Profile, type Project } from "../api";
 import { Logins } from "./Logins";
 import { countryPrefix } from "../flag";
 import { ProfileExtensions } from "./ProfileExtensions";
@@ -232,9 +233,12 @@ export function ProfileDialog({
   /** A WireGuard proxy's .conf; see ProxyForm. */
   const [pxConf, setPxConf] = useState("");
   const pxWg = pxKind === "wireguard";
+  /** A Mihomo node, read from what was pasted; see ProxyForm. */
+  const pxMh = pxKind === "mihomo";
+  const [pxNode, setPxNode] = useState<MihomoNode | null>(null);
   const pxEndpoint = pxWg ? wgEndpoint(pxConf) : null;
-  const pxHost = pxWg ? (pxEndpoint?.host ?? "") : pxTypedHost;
-  const pxPort = pxWg ? String(pxEndpoint?.port ?? "") : pxTypedPort;
+  const pxHost = pxWg ? (pxEndpoint?.host ?? "") : pxMh ? (pxNode?.server ?? "") : pxTypedHost;
+  const pxPort = pxWg ? String(pxEndpoint?.port ?? "") : pxMh ? String(pxNode?.port ?? "") : pxTypedPort;
   const [pxUser, setPxUser] = useState("");
   const [pxPass, setPxPass] = useState("");
   const [pxRotate, setPxRotate] = useState("");
@@ -369,15 +373,15 @@ export function ProfileDialog({
       if (proxyMode === "configure" && pxComplete) {
         const saved = await api.saveProxy({
           id: "",
-          name: `${pxHost.trim()}:${pxPort}`,
+          name: (pxMh && pxNode?.name) || `${pxHost.trim()}:${pxPort}`,
           kind: pxKind,
           host: pxHost.trim(),
           port: Number(pxPort),
-          username: pxWg ? null : (pxUser || null),
-          password: pxWg ? pxConf : (pxPass || null),
+          username: pxWg || pxMh ? null : (pxUser || null),
+          password: pxWg ? pxConf : pxMh ? (pxNode?.node ?? null) : (pxPass || null),
           last_country: pxCheck?.country ?? null,
           last_ip: pxCheck?.ip ?? null,
-          rotate_url: pxWg ? null : (pxRotate.trim() || null),
+          rotate_url: pxWg || pxMh ? null : (pxRotate.trim() || null),
           checker_url: pxChecker.trim() || null,
         }, target === "shared" ? undefined : target);
         useProxyId = saved.id;
@@ -464,7 +468,7 @@ export function ProfileDialog({
     </div>
   );
 
-  const pxUrl = () => proxyUrl(pxKind, pxHost, pxPort, pxUser, pxWg ? pxConf : pxPass);
+  const pxUrl = () => proxyUrl(pxKind, pxHost, pxPort, pxUser, pxWg ? pxConf : pxMh ? (pxNode?.node ?? "") : pxPass);
 
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -700,7 +704,7 @@ export function ProfileDialog({
                     <div className="field">
                       <label>{t("px.type")}</label>
                       <div className="segmented">
-                        {["socks5", "http", "https", "wireguard"].map((k) => (
+                        {["socks5", "http", "https", "wireguard", "mihomo"].map((k) => (
                           <button key={k} aria-pressed={pxKind === k}
                             onClick={() => { setPxKind(k); pxKindTouched.current = true; setPxSniffed(null); }}>
                             {k}
@@ -711,11 +715,12 @@ export function ProfileDialog({
                     </div>
 
                     <div className="field">
-                      <label htmlFor={pxWg ? "px-conf" : "px-host"}>{pxWg ? t("px.wgConf") : t("px.address")}</label>
+                      <label htmlFor={pxWg ? "px-conf" : pxMh ? "px-node" : "px-host"}>{pxWg ? t("px.wgConf") : pxMh ? t("mh.node") : t("px.address")}</label>
                       <div>
                         {pxWg && <WireGuardConf id="px-conf" value={pxConf} onChange={setPxConf} />}
-                        <div className="row" style={pxWg ? { marginTop: "var(--s-2)" } : undefined}>
-                          {!pxWg && <>
+                        {pxMh && <MihomoNodeField id="px-node" initial="" onNode={setPxNode} />}
+                        <div className="row" style={pxWg || pxMh ? { marginTop: "var(--s-2)" } : undefined}>
+                          {!pxWg && !pxMh && <>
                           <input
                             id="px-host"
                             value={pxHost}
@@ -795,7 +800,7 @@ export function ProfileDialog({
                       </div>
                     </div>
 
-                    {!pxWg && <div className="field">
+                    {!pxWg && !pxMh && <div className="field">
                       <label htmlFor="px-user">{t("px.credentials")}</label>
                       <div className="row">
                         <input
@@ -815,7 +820,7 @@ export function ProfileDialog({
                       </div>
                     </div>}
 
-                    {!pxWg && <div className="field">
+                    {!pxWg && !pxMh && <div className="field">
                       <label htmlFor="px-rotate">{t("px.rotate")}</label>
                       <div>
                         <input

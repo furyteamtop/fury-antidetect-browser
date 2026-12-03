@@ -544,6 +544,13 @@ mod tests {
         assert_eq!(from_url_secret(secret).unwrap(), node);
     }
 
+    /// The string the desktop builds for the same node: `proxyUrl("mihomo",
+    /// "h", 1, null, "abc")` in proxyUrl.ts and `proxy_url` in commands.rs.
+    #[test]
+    fn the_desktop_builds_the_same_url() {
+        assert_eq!(url("abc", "h", 1), "mihomo://node:YWJj@h:1");
+    }
+
     #[test]
     fn what_a_node_may_not_choose_is_dropped() {
         let node = Node::from_value(vless()).unwrap();

@@ -129,3 +129,8 @@ and reads country, city and coordinates of a proxy exit from it
 (agent/src/geodb.rs). The data is not part of this repository or of any release.
 IP Geolocation by DB-IP (https://db-ip.com), licensed under CC BY 4.0:
 https://creativecommons.org/licenses/by/4.0/
+
+Mihomo (https://github.com/MetaCubeX/mihomo, MIT licence) is not shipped with
+Fury. The agent downloads a pinned release from that project's GitHub on first
+use of a Mihomo proxy and checks it against the release's published SHA-256
+(agent/src/mihomo.rs).

@@ -34,6 +34,21 @@ export interface Project {
   profile_count: number;
 }
 
+/** One Mihomo node as the agent read it. `node` is its settings as JSON: what
+ *  is saved where a proxy's password goes, with kind "mihomo". */
+export interface MihomoNode {
+  name: string;
+  kind: string;
+  server: string;
+  port: number;
+  node: string;
+}
+
+export interface MihomoRead {
+  nodes: MihomoNode[];
+  skipped: string[];
+}
+
 export interface ProxySummary {
   id: string;
   name: string;
@@ -1360,6 +1375,11 @@ export const api = {
    *  neither or both do. No credentials are sent. See relay.rs `sniff_kind`. */
   sniffProxyKind: (host: string, port: number): Promise<{ kind: "http" | "socks5" | null }> =>
     cmd("sniff_proxy_kind", { host, port }),
+  /** Mihomo nodes (VLESS, Trojan, Shadowsocks, VMess, Hysteria2, TUIC) from a
+   *  subscription address or pasted text. Reads only; see
+   *  agent/src/mihomo_nodes.rs. `skipped` says which lines were not nodes. */
+  mihomoRead: (source: { url?: string; text?: string }): Promise<MihomoRead> =>
+    cmd<MihomoRead>("mihomo_read", { url: source.url ?? null, text: source.text ?? null }),
 
   /** A pasted supplier block. Every line is reported back with its number. */
   importProxies: (

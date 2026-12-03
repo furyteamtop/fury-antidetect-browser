@@ -2,15 +2,16 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { useRef, useState } from "react";
-import { api, type LocalProxy } from "../api";
+import { api, type LocalProxy, type MihomoNode } from "../api";
 import { Icon } from "./Icon";
 import { NetworkReport } from "./NetworkReport";
 import { useI18n } from "../i18n";
 import { spreadPastedProxy } from "../proxyLine";
 import { proxyUrl, wgEndpoint } from "../proxyUrl";
 import { WireGuardConf } from "./WireGuardConf";
+import { MihomoNodeField } from "./MihomoNodeField";
 
-const KINDS = ["socks5", "http", "https", "wireguard"] as const;
+const KINDS = ["socks5", "http", "https", "wireguard", "mihomo"] as const;
 
 export const addedByMe = (p: LocalProxy, myEmail: string | null) =>
   !!p.added_by && !!myEmail && p.added_by.toLowerCase() === myEmail.toLowerCase();
@@ -62,14 +63,28 @@ export function ProxyForm({
   /** A WireGuard proxy's whole .conf. Stored where a password goes. */
   const [conf, setConf] = useState(editing?.kind === "wireguard" ? (editing.password ?? "") : "");
   const wg = kind === "wireguard";
+  /** A Mihomo node: its settings as JSON, stored where a password goes, and
+   *  its server as the address. Read from what was pasted (MihomoNodeField). */
+  const mh = kind === "mihomo";
+  const [node, setNode] = useState<MihomoNode | null>(null);
+  const storedNode = editing?.kind === "mihomo" ? (editing.password ?? "") : "";
+  // On a team server the node never reaches the form; an edit that pastes
+  // nothing keeps the stored one and its address, as a WireGuard config does.
+  const keepNode = mh && !node && editing?.kind === "mihomo";
   // For WireGuard the address is the config's Endpoint, not something typed.
   const endpoint = wg ? wgEndpoint(conf) : null;
   // On a team server the form never receives the stored config, so an edit
   // that does not paste a new one keeps the old one (save_proxy reads an
   // empty secret on an edit as "leave it") and its address.
   const keepConf = wg && conf.trim() === "" && editing?.kind === "wireguard";
-  const host = wg ? (endpoint?.host ?? (keepConf ? editing!.host : "")) : typedHost;
-  const port = wg ? String(endpoint?.port ?? (keepConf ? editing!.port : "")) : typedPort;
+  const host = wg
+    ? (endpoint?.host ?? (keepConf ? editing!.host : ""))
+    : mh ? (node?.server ?? (keepNode ? editing!.host : "")) : typedHost;
+  const port = wg
+    ? String(endpoint?.port ?? (keepConf ? editing!.port : ""))
+    : mh ? String(node?.port ?? (keepNode ? editing!.port : "")) : typedPort;
+  /** What rides in the password slot: the .conf, the node, or the password. */
+  const secret = (k: string) => (k === "wireguard" ? conf : k === "mihomo" ? (node?.node ?? storedNode) : pass);
   const [user, setUser] = useState(editing?.username ?? "");
   const [pass, setPass] = useState(editing?.password ?? "");
   const [rotate, setRotate] = useState(editing?.rotate_url ?? "");
@@ -87,7 +102,7 @@ export function ProxyForm({
   /** The address as typed. `k` is passed explicitly when a check follows a
    *  change of protocol in the same click: setKind lands on the next render and
    *  the request would otherwise go out under the kind that just failed. */
-  const url = (k = kind) => proxyUrl(k, host, port, user, k === "wireguard" ? conf : pass);
+  const url = (k = kind) => proxyUrl(k, host, port, user, secret(k));
 
   const runCheck = async (k = kind) => {
     setBusy(true);
@@ -133,11 +148,12 @@ export function ProxyForm({
           </div>
 
           <div className="field">
-            <label htmlFor={wg ? "f-conf" : "f-host"}>{wg ? t("px.wgConf") : t("px.address")}</label>
+            <label htmlFor={wg ? "f-conf" : mh ? "f-node" : "f-host"}>{wg ? t("px.wgConf") : mh ? t("mh.node") : t("px.address")}</label>
             <div>
               {wg && <WireGuardConf id="f-conf" value={conf} onChange={setConf} readOnly={locked !== null} />}
-              <div className="row" style={wg ? { marginTop: "var(--s-2)" } : undefined}>
-                {!wg && <>
+              {mh && <MihomoNodeField id="f-node" initial={storedNode} onNode={setNode} readOnly={locked !== null} />}
+              <div className="row" style={wg || mh ? { marginTop: "var(--s-2)" } : undefined}>
+                {!wg && !mh && <>
                 <input id="f-host" value={host} autoFocus={!locked} readOnly={locked !== null} placeholder="exit.provider.net"
                   onChange={(e) => setHost(e.target.value)}
                   onPaste={spreadPastedProxy((p) => {
@@ -209,7 +225,7 @@ export function ProxyForm({
             </div>
           </div>
 
-          {!wg && <div className="field">
+          {!wg && !mh && <div className="field">
             <label htmlFor="f-user">{t("px.credentials")}</label>
             <div>
               <div className="row">
@@ -228,14 +244,14 @@ export function ProxyForm({
             <label htmlFor="f-name">{t("px.label")}</label>
             <div>
               <input id="f-name" value={name} readOnly={locked !== null}
-                placeholder={host ? `${host}:${port || "…"}` : "EU residential"}
+                placeholder={mh && node?.name ? node.name : host ? `${host}:${port || "…"}` : "EU residential"}
                 onChange={(e) => setName(e.target.value)} />
               {!locked && <p className="hint">{t("px.labelHint")}</p>}
             </div>
           </div>
 
-          {/* A tunnel has no rotation link: its exit is the peer's. */}
-          {!wg && <div className="field">
+          {/* A tunnel or a node has no rotation link: its exit is the server's. */}
+          {!wg && !mh && <div className="field">
             <label htmlFor="f-rotate">{t("px.rotate")}</label>
             <div>
               <input id="f-rotate" value={rotate} readOnly={locked !== null} autoComplete="off"
@@ -267,13 +283,13 @@ export function ProxyForm({
               try {
                 const saved = await api.saveProxy({
                   id: editing?.id ?? "",
-                  name: name.trim() || `${host.trim()}:${port}`,
+                  name: name.trim() || (mh && node?.name) || `${host.trim()}:${port}`,
                   kind, host: host.trim(), port: Number(port),
-                  username: wg ? null : (user || null),
-                  password: wg ? (conf || null) : (pass || null),
+                  username: wg || mh ? null : (user || null),
+                  password: wg ? (conf || null) : mh ? (node?.node ?? null) : (pass || null),
                   last_country: check?.country ?? editing?.last_country ?? null,
                   last_ip: check?.ip ?? editing?.last_ip ?? null,
-                  rotate_url: wg ? null : (rotate.trim() || null),
+                  rotate_url: wg || mh ? null : (rotate.trim() || null),
                   checker_url: checker.trim() || null,
                 });
                 onSaved(saved.id);

@@ -2899,10 +2899,11 @@ pub async fn save_proxy(
         || credentials.password.is_some();
     // One half typed on an edit: the two are sealed together, so the other
     // half has to come from what is stored, or it is sealed as nothing. A new
-    // password used to erase the login this way. WireGuard keeps its whole
-    // config in the password and has no login to keep.
+    // password used to erase the login this way. WireGuard and Mihomo keep
+    // their whole config in the password and have no login to keep.
     let one_half = credentials.username.is_some() != credentials.password.is_some();
-    if !id.is_empty() && one_half && field("kind").as_deref() != Some("wireguard") {
+    let config_in_password = matches!(field("kind").as_deref(), Some("wireguard") | Some("mihomo"));
+    if !id.is_empty() && one_half && !config_in_password {
         let (_, stored) = stored_proxy_credentials(&state, &org_key, &id).await.map_err(|e| {
             if e.status == 403 {
                 ApiErr::coded(
@@ -2935,14 +2936,16 @@ pub async fn save_proxy(
 }
 
 /// The URL the agent's `parse_upstream` reads. A WireGuard proxy's secret is
-/// its whole .conf, sealed where a password goes, and the URL carries it there
-/// as unpadded base64url: the agent's `wireguard::url` and the interface's
-/// `proxyUrl.ts` build the same string.
+/// its whole .conf, and a Mihomo node's its settings as JSON, sealed where a
+/// password goes; the URL carries it there as unpadded base64url. The agent's
+/// `wireguard::url` / `mihomo::url` and the interface's `proxyUrl.ts` build the
+/// same string.
 fn proxy_url(kind: &str, host: &str, port: i64, user: Option<String>, pass: Option<String>) -> String {
-    if kind == "wireguard" {
+    if kind == "wireguard" || kind == "mihomo" {
         use base64::Engine;
         let blob = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(pass.unwrap_or_default());
-        return format!("wireguard://wg:{blob}@{host}:{port}");
+        let login = if kind == "wireguard" { "wg" } else { "node" };
+        return format!("{kind}://{login}:{blob}@{host}:{port}");
     }
     match (user, pass) {
         (Some(u), Some(pw)) => format!("{kind}://{u}:{pw}@{host}:{port}"),
@@ -3606,6 +3609,19 @@ pub async fn sniff_proxy_kind(host: String, port: u16) -> R<serde_json::Value> {
     Ok(crate::agent::call(
         "proxies.sniff",
         serde_json::json!({ "host": host, "port": port }),
+    )
+    .await?)
+}
+
+/// Mihomo nodes from a subscription address or pasted text (a Clash config,
+/// a base64 list, share links). Nothing is saved: the dialog saves the ones
+/// picked through `save_proxy`, the same way for this machine and a team.
+/// See agent/src/mihomo_nodes.rs.
+#[tauri::command]
+pub async fn mihomo_read(url: Option<String>, text: Option<String>) -> R<serde_json::Value> {
+    Ok(crate::agent::call(
+        "proxies.mihomoRead",
+        serde_json::json!({ "url": url.unwrap_or_default(), "text": text.unwrap_or_default() }),
     )
     .await?)
 }

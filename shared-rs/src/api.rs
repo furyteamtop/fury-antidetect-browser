@@ -217,8 +217,9 @@ pub struct DomainListText {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SealedProxy {
     pub id: Uuid,
-    /// http | https | socks5 | wireguard. For wireguard, host and port are the
-    /// config's Endpoint and the whole .conf is the sealed `password`.
+    /// http | https | socks5 | wireguard | mihomo. For wireguard, host and port
+    /// are the config's Endpoint and the whole .conf is the sealed `password`;
+    /// for mihomo, the node's server, and its settings as JSON.
     pub kind: String,
     pub host: String,
     pub port: u16,
