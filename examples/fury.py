@@ -102,6 +102,28 @@ class Fury:
     def stop(self, profile_id: str):
         return self._call("POST", "/profiles/stop", {"id": profile_id})
 
+    def create(self, name: str, count: int = 1, **fields):
+        """Profiles on this machine. `fields` as in POST /v1/profiles (README):
+        proxy or proxy_line, tags, stage, start_urls, os, template, extensions.
+        Returns {"created": [ids], "failed": [...], "extensions": [...]}."""
+        return self._call("POST", "/profiles", {"name": name, "count": count, **fields})
+
+    def update(self, profile_id: str, **fields):
+        """Only the fields given change: name, tags, stage, notes, start_urls,
+        proxy (a saved one's id or name, "" for none) or proxy_line."""
+        return self._call("POST", "/profiles/update", {"id": profile_id, **fields})
+
+    def trash(self, profile_id: str):
+        return self._call("POST", "/profiles/trash", {"id": profile_id})
+
+    def add_extension(self, profile_ids: list[str], path: str | None = None, store_id: str | None = None):
+        """A folder, .crx or .zip on this machine, or a Web Store id."""
+        body = {"ids": profile_ids, **({"path": path} if path else {}), **({"store_id": store_id} if store_id else {})}
+        return self._call("POST", "/profiles/extensions", body)
+
+    def templates(self):
+        return self._call("GET", "/templates")
+
 
 class running:
     """`with running(fury, id) as session:` — stops the profile whatever happens.

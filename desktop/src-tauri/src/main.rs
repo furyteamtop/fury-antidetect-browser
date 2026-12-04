@@ -225,6 +225,7 @@ fn main() {
             commands::copy_extension_with_state,
             commands::all_extensions,
             commands::install_extension_many,
+            commands::stash_extension,
             commands::extension_catalogue,
             commands::install_extension_from_store,
             commands::install_extension_from_store_team,

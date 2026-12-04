@@ -3470,6 +3470,54 @@ pub async fn delete_template(name: String) -> R<serde_json::Value> {
     Ok(crate::agent::call("templates.delete", serde_json::json!({ "name": name })).await?)
 }
 
+/// Keep an extension for a template: the agent unpacks it once, pins its key
+/// and answers `{ stash, name, version }`, which is what the template stores.
+#[tauri::command]
+pub async fn stash_extension(
+    package_b64: Option<String>,
+    files: Option<Vec<serde_json::Value>>,
+) -> R<serde_json::Value> {
+    Ok(crate::agent::call(
+        "extensions.stash",
+        serde_json::json!({ "package_b64": package_b64, "files": files }),
+    )
+    .await?)
+}
+
+/// A batch's extensions, into team profiles just made. A kept one goes in as
+/// into any team profile from the Extensions section (this machine's copy,
+/// uploaded at the next close); a Web Store one is fetched through each
+/// profile's proxy, which for a team profile means its lock and the
+/// organisation key, so it takes the same path as that section's.
+async fn install_into_team(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    specs: &[serde_json::Value],
+) -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    for spec in specs {
+        let r = match spec.get("store_id").and_then(|v| v.as_str()) {
+            Some(ext_id) => install_extension_from_store_team(state.clone(), ids.clone(), ext_id.to_string())
+                .await
+                .map_err(|e| e.message),
+            None => crate::agent::call::<serde_json::Value>(
+                "extensions.install_many",
+                serde_json::json!({ "profile_ids": ids, "stash": spec.get("stash") }),
+            )
+            .await
+            .map_err(|e| format!("{e:#}")),
+        };
+        out.push(match r {
+            Ok(mut v) => {
+                v["spec"] = spec.clone();
+                v
+            }
+            Err(e) => serde_json::json!({ "spec": spec, "error": e }),
+        });
+    }
+    out
+}
+
 #[tauri::command]
 pub async fn create_profiles(
     state: State<'_, AppState>,
@@ -3477,7 +3525,9 @@ pub async fn create_profiles(
     name_pattern: String,
     template: serde_json::Value,
     origin: Option<String>,
+    extensions: Option<Vec<serde_json::Value>>,
 ) -> R<serde_json::Value> {
+    let extensions = extensions.unwrap_or_default();
     if !(1..=500).contains(&count) {
         return Err(ApiErr::local(
             "Between 1 and 500. Five hundred profiles is already more than a person can \
@@ -3501,6 +3551,7 @@ pub async fn create_profiles(
                 "count": count,
                 "name_pattern": name_pattern,
                 "template": template,
+                "extensions": extensions,
             }),
         )
         .await?);
@@ -3536,7 +3587,15 @@ pub async fn create_profiles(
             Err(e) => failed.push(serde_json::json!({ "n": i, "error": e.message })),
         }
     }
-    Ok(serde_json::json!({ "created": created, "failed": failed }))
+    let mut out = serde_json::json!({ "created": created, "failed": failed });
+    let ids: Vec<String> = created
+        .iter()
+        .filter_map(|v| v.get("id").and_then(|v| v.as_str()).map(str::to_string))
+        .collect();
+    if !extensions.is_empty() && !ids.is_empty() {
+        out["extensions"] = serde_json::json!(install_into_team(state, ids, &extensions).await);
+    }
+    Ok(out)
 }
 
 /// Copy a profile's setup, never its identity.

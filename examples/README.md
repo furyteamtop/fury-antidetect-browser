@@ -30,9 +30,10 @@ comparison is constant-time, because an attacker controls one side of it.
 
 ## The surface
 
-Six endpoints. Each one is exactly one of the methods the desktop shell calls,
-so the HTTP surface cannot drift away from what the application does and be
-separately wrong.
+Eleven endpoints. Each one is a method the desktop shell calls, or the few of
+them the window (or the MCP server) calls in a row for the same job, so the HTTP
+surface cannot drift away from what the application does and be separately
+wrong.
 
 | | | |
 |---|---|---|
@@ -42,6 +43,11 @@ separately wrong.
 | `GET`  | `/v1/personas`        | the persona catalogue |
 | `POST` | `/v1/profiles/start`  | `{"id": "...", "cdp": true}` |
 | `POST` | `/v1/profiles/stop`   | `{"id": "..."}` |
+| `POST` | `/v1/profiles`        | create one or a batch, see below |
+| `POST` | `/v1/profiles/update` | `{"id": "...", "name"?, "tags"?, "stage"?, "notes"?, "start_urls"?, "proxy"? or "proxy_line"?}`; only what is given changes |
+| `POST` | `/v1/profiles/trash`  | `{"id": "..."}`: into Fury's Trash, restorable from there |
+| `POST` | `/v1/profiles/extensions` | `{"ids": [...], "path": "..."}` or `"store_id"`, or `"extensions": [...]` |
+| `GET`  | `/v1/templates`       | the batch templates saved in the window |
 
 `start` with `"cdp": true` returns a DevTools endpoint:
 
@@ -58,14 +64,53 @@ separately wrong.
 The endpoint is under both names because the two libraries people actually use
 spell it differently and neither accepts the other's.
 
+### Creating profiles
+
+```json
+POST /v1/profiles
+{
+  "name": "Shop {n}",                 // {n} numbers a batch; one profile keeps the name as given
+  "count": 10,                        // 1-500, default 1
+  "proxy": "US-1",                    // a saved proxy's id or name, or
+  "proxy_line": "socks5://user:pass@host:1080",   // a new one, saved first
+  "tags": ["etsy"], "stage": "warming", "notes": "",
+  "start_urls": ["https://www.etsy.com/"],
+  "languages": ["en-US", "en"], "timezone": "America/Denver",   // absent: follow the exit
+  "os": "windows",                    // or "macos"; absent: this computer's OS
+  "persona": "...",                   // or one machine from GET /v1/personas for all of them
+  "template": "Shops",                // a template from the window; the fields above override it
+  "extensions": [
+    { "path": "/Users/me/my-extension" },          // an unpacked folder, a .crx or a .zip on this machine
+    { "store_id": "ddkjiahejlhfcafbddmgiahcphecmpfh" }   // the Web Store, through each profile's proxy
+  ]
+}
+```
+
+The answer is `{"created": [ids], "failed": [...], "extensions": [one result per
+extension: installed ids and skipped ones with the reason]}`. A batch with one
+`proxy` shares that exit, and the answer says so: for one exit per account,
+create them one at a time, each with its own `proxy_line`.
+
+An extension from a folder keeps one id in every profile: the key in its
+manifest, or the one Fury made for it the first time and keeps under its name.
+So a wallet or an anti-captcha set up in one profile is the same extension in
+the next.
+
 ## What it is not
 
-**There is no create-profile endpoint, and that is on purpose.** A profile is a
-persona, a proxy and a seed that have to agree with each other; the application
-builds one that is internally consistent and the API would let a script build
-one that is not — a machine that reports 128 GB of memory with two cores, which
-is a *stronger* signal than no spoofing at all. Make profiles in the
-application, drive them from a script.
+**Creating a profile does not take a fingerprint.** A profile is a persona, a
+proxy and a seed that have to agree with each other, and a script that could set
+memory, cores or a GPU could build a machine that reports 128 GB with two cores,
+which is a *stronger* signal than no spoofing at all. So `POST /v1/profiles`
+takes what the window's batch dialog takes: names, a proxy, tags, sites,
+languages, a zone, extensions, and at most a machine from the catalogue. The
+seed is new for every profile and cannot be given. Machine settings stay in the
+window.
+
+**Team profiles are opened, not made, here.** Start and stop reach them through
+the Fury window; creating, changing and trashing are for this machine's
+profiles. A team profile is created in the window, where the server and the
+organisation key are.
 
 **CDP is off unless you ask.** `"cdp": true` opens a debugging port on
 localhost; without it there is none. A team server can also forbid it per role,

@@ -344,6 +344,15 @@ async fn handle(
         ("GET", "/v1/personas") => Some(("personas.list", params)),
         ("POST", "/v1/profiles/start") => Some(("profile.launch", params)),
         ("POST", "/v1/profiles/stop") => Some(("profile.stop", params)),
+        // Making and changing profiles (tester, 04.12.2026: a script that had
+        // to ask the person to set a proxy up in the window first, "because
+        // the Local API cannot create profiles"). Each is a few IPC calls, the
+        // same ones the window and MCP make, so not one-to-one like the above.
+        ("POST", "/v1/profiles") => Some(("api.create", params)),
+        ("POST", "/v1/profiles/update") => Some(("api.update", params)),
+        ("POST", "/v1/profiles/trash") => Some(("api.trash", params)),
+        ("POST", "/v1/profiles/extensions") => Some(("api.extensions", params)),
+        ("GET", "/v1/templates") => Some(("templates.list", params)),
         _ => None,
     };
 
@@ -387,13 +396,24 @@ async fn handle(
 /// assistants. The local store is asked first so that a local profile never
 /// costs a request to the window.
 async fn call(
-    agent: &crate::ipc::Agent,
+    agent: &Arc<crate::ipc::Agent>,
     method: &'static str,
     params: serde_json::Value,
 ) -> anyhow::Result<serde_json::Value> {
     let team_method = match method {
         "profile.launch" => "team.launch",
         "profile.stop" => "team.stop",
+        "api.create" => return create(agent, &params).await,
+        "api.update" => {
+            let id = local_id(agent, &params).await?;
+            return crate::mcp::update_local(&*backend_of(agent), &id, &params).await;
+        }
+        "api.trash" => {
+            let id = local_id(agent, &params).await?;
+            agent.dispatch_public("profiles.delete", serde_json::json!({ "id": id })).await?;
+            return Ok(serde_json::json!({ "trashed": id }));
+        }
+        "api.extensions" => return extensions(agent, &params).await,
         _ => return agent.dispatch_public(method, params).await,
     };
     let id = params.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
@@ -420,6 +440,150 @@ async fn call(
         );
     }
     Ok(r)
+}
+
+/// The agent as MCP's backend, so the Local API reuses MCP's proxy lookup and
+/// profile change instead of keeping a second copy of each.
+fn backend_of(agent: &Arc<crate::ipc::Agent>) -> Box<crate::mcp::Backend> {
+    let agent = Arc::clone(agent);
+    Box::new(move |method, params| {
+        let agent = Arc::clone(&agent);
+        Box::pin(async move { agent.dispatch_public(method, params).await })
+    })
+}
+
+fn text_of<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// `id` of a profile this machine holds. Team profiles are changed in the
+/// window, where the organisation key and the server are.
+async fn local_id(agent: &Arc<crate::ipc::Agent>, params: &serde_json::Value) -> anyhow::Result<String> {
+    let id = text_of(params, "id").ok_or_else(|| anyhow::anyhow!("id is required"))?.to_string();
+    if !agent.has_local_profile(&id).await? {
+        anyhow::bail!("{id} is not a profile on this machine (team profiles are changed in the Fury window)");
+    }
+    Ok(id)
+}
+
+/// `POST /v1/profiles`: one profile or a batch, optionally from a saved
+/// template (the batch dialog's), with its extensions installed.
+///
+/// What is not taken from the caller is the fingerprint: a seed per profile,
+/// and a persona per profile picked among this computer's OS (or `os`) by how
+/// common each machine is, unless `persona` names one -- as in the window.
+async fn create(agent: &Arc<crate::ipc::Agent>, p: &serde_json::Value) -> anyhow::Result<serde_json::Value> {
+    use serde_json::{json, Value};
+    let backend = backend_of(agent);
+    let template = match text_of(p, "template") {
+        Some(name) => {
+            let all = agent.dispatch_public("templates.list", json!({})).await?;
+            all.as_array()
+                .and_then(|a| a.iter().find(|t| t.get("name").and_then(Value::as_str) == Some(name)).cloned())
+                .ok_or_else(|| anyhow::anyhow!("no template {name:?} (GET /v1/templates lists them)"))?
+        }
+        None => json!({}),
+    };
+    // The caller's value, else the template's, else nothing.
+    let field = |k: &str, tk: &str| -> Option<Value> {
+        p.get(k).filter(|v| !v.is_null()).or_else(|| template.get(tk).filter(|v| !v.is_null())).cloned()
+    };
+    let strings = |k: &str| -> Option<Vec<String>> {
+        field(k, k).and_then(|v| v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()))
+    };
+    let string = |k: &str, tk: &str| -> String {
+        field(k, tk).and_then(|v| v.as_str().map(|s| s.trim().to_string())).unwrap_or_default()
+    };
+
+    let count = p.get("count").and_then(Value::as_u64).unwrap_or(1);
+    if !(1..=500).contains(&count) {
+        anyhow::bail!("count must be 1-500");
+    }
+    let name = match string("name", "pattern") {
+        n if n.is_empty() => "Profile {n}".to_string(),
+        n => n,
+    };
+    let proxy_id: Option<String> = match (text_of(p, "proxy"), text_of(p, "proxy_line")) {
+        (Some(px), _) => Some(crate::mcp::proxy_ref(&*backend, px).await?),
+        (None, Some(line)) => Some(crate::mcp::import_one_proxy(&*backend, line).await?),
+        (None, None) => Some(string("proxy_id", "proxy_id")).filter(|s| !s.is_empty()),
+    };
+    let languages = strings("languages").filter(|l| !l.is_empty());
+    let timezone = Some(string("timezone", "timezone")).filter(|s| !s.is_empty());
+    let profile = json!({
+        "id": "", "project_id": null, "name": "",
+        "notes": string("notes", "notes"),
+        "tags": strings("tags").unwrap_or_default(),
+        "status": string("stage", "status"),
+        "persona_id": text_of(p, "persona").unwrap_or_default(),
+        "fp_seed": 0, "proxy": null, "proxy_id": proxy_id,
+        "timezone": timezone, "languages": languages, "overrides": {},
+        "start_urls": strings("start_urls").unwrap_or_default(),
+        "allow_no_proxy": false, "last_opened_at": null,
+    });
+    let extensions = field("extensions", "extensions").unwrap_or_else(|| json!([]));
+    if !extensions.is_array() {
+        anyhow::bail!("extensions is a list: [{{\"path\": \"/path/to/folder\"}}, {{\"store_id\": \"...\"}}]");
+    }
+    let mut r = agent
+        .dispatch_public(
+            "profiles.createMany",
+            json!({
+                "count": count, "name_pattern": name, "name_exact": true, "template": profile,
+                "os": text_of(p, "os"), "extensions": extensions,
+            }),
+        )
+        .await?;
+    if proxy_id.is_none() {
+        r["note"] = json!("No proxy: these profiles will not open until one is set (POST /v1/profiles/update with proxy or proxy_line).");
+    } else if count > 1 {
+        r["note"] = json!("All of them share one proxy. Give each account its own exit before using them.");
+    }
+    Ok(r)
+}
+
+/// `POST /v1/profiles/extensions`: install into profiles of this machine.
+/// `ids` (or `id`), and `extensions` as in `POST /v1/profiles` -- or one
+/// extension's `path` / `store_id` given directly.
+async fn extensions(agent: &Arc<crate::ipc::Agent>, p: &serde_json::Value) -> anyhow::Result<serde_json::Value> {
+    use serde_json::{json, Value};
+    let mut ids: Vec<String> = p
+        .get("ids")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
+    if let Some(id) = text_of(p, "id") {
+        ids.push(id.to_string());
+    }
+    if ids.is_empty() {
+        anyhow::bail!("ids is required");
+    }
+    let mut here = Vec::new();
+    let mut skipped = Vec::new();
+    for id in ids {
+        if agent.has_local_profile(&id).await? {
+            here.push(id);
+        } else {
+            skipped.push(json!({ "id": id, "reason": "not_here" }));
+        }
+    }
+    let specs: Vec<Value> = match p.get("extensions").and_then(Value::as_array) {
+        Some(list) => list.clone(),
+        None => {
+            let mut one = json!({});
+            for k in ["path", "store_id"] {
+                if let Some(v) = text_of(p, k) {
+                    one[k] = json!(v);
+                }
+            }
+            if one.as_object().is_some_and(|o| o.is_empty()) {
+                anyhow::bail!("give path (a folder, .crx or .zip on this machine) or store_id");
+            }
+            vec![one]
+        }
+    };
+    let results = if here.is_empty() { vec![] } else { crate::ipc::install_extension_specs(agent, &here, &specs).await };
+    Ok(json!({ "results": results, "skipped": skipped }))
 }
 
 async fn read_request(stream: &mut TcpStream) -> anyhow::Result<Option<Request>> {
@@ -638,6 +802,127 @@ mod tests {
             std::env::remove_var("FURY_SHELL_SOCKET");
             std::env::remove_var("FURY_HOME");
         }
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    /// The routes a script makes profiles with (tester, 04.12.2026): a batch
+    /// with an extension from a folder, a saved template that carries an
+    /// extension the window handed over, a change, the Trash. No network: a
+    /// proxy is named, never dialled, and the extension is a folder.
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_script_creates_profiles_with_extensions_changes_and_trashes_them() {
+        use serde_json::json;
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let home = std::env::temp_dir().join(format!("fury-api-create-{}", std::process::id()));
+        std::fs::remove_dir_all(&home).ok();
+        std::fs::create_dir_all(&home).unwrap();
+        // SAFETY: the mutex above is what makes this single-threaded.
+        unsafe { std::env::set_var("FURY_HOME", &home) };
+        let agent = crate::ipc::Agent::new().await.expect("an agent in a scratch home");
+
+        // An unpacked extension, as a developer keeps one.
+        let ext = home.join("my-ext");
+        std::fs::create_dir_all(ext.join(".git")).unwrap();
+        std::fs::write(ext.join(".git/HEAD"), "ref").unwrap();
+        std::fs::write(ext.join("manifest.json"), r#"{"manifest_version":3,"name":"My helper","version":"1.2"}"#).unwrap();
+        std::fs::write(ext.join("bg.js"), "1").unwrap();
+
+        let r = super::call(&agent, "api.create", json!({
+            "name": "Shop {n}", "count": 2, "os": "windows", "tags": ["api"],
+            "extensions": [{ "path": ext.display().to_string() }],
+        })).await.unwrap();
+        let ids: Vec<String> = serde_json::from_value(r["created"].clone()).unwrap();
+        assert_eq!(ids.len(), 2, "{r}");
+        assert!(r["note"].as_str().unwrap().contains("No proxy"), "{r}");
+        let installed = &r["extensions"][0];
+        assert_eq!(installed["installed"].as_array().unwrap().len(), 2, "{r}");
+        let ext_id = installed["extension"]["id"].as_str().unwrap().to_string();
+        let list = agent.dispatch_public("profiles.list", json!({})).await.unwrap();
+        for id in &ids {
+            let p = list.as_array().unwrap().iter().find(|p| p["id"] == json!(id)).unwrap();
+            assert!(p["name"].as_str().unwrap().starts_with("Shop "), "{p}");
+            assert_eq!(p["tags"], json!(["api"]));
+            let persona = crate::personas::load(p["persona_id"].as_str().unwrap()).unwrap();
+            assert_eq!(persona.os.name, "Windows", "os decides the machine");
+            let dir = crate::paths::extensions_dir(id).join(&ext_id);
+            assert!(dir.join("bg.js").is_file() && !dir.join(".git").exists(), "{}", dir.display());
+        }
+
+        // One, named exactly; os left out means this computer's.
+        let one = super::call(&agent, "api.create", json!({ "name": "Solo" })).await.unwrap();
+        let solo = one["created"][0].as_str().unwrap().to_string();
+        let list = agent.dispatch_public("profiles.list", json!({})).await.unwrap();
+        let p = list.as_array().unwrap().iter().find(|p| p["id"] == json!(solo)).unwrap();
+        assert_eq!(p["name"], "Solo");
+        if let Some(host) = fury_shared::catalogue::host_os() {
+            assert_eq!(crate::personas::load(p["persona_id"].as_str().unwrap()).unwrap().os.name, host);
+        }
+
+        // A template as the window saves one: the extension kept by the agent.
+        let kept = agent.dispatch_public("extensions.stash", json!({ "path": ext.display().to_string() })).await.unwrap();
+        assert_eq!(kept["stash"], json!(ext_id), "the same key, so the same id: {kept}");
+        std::fs::remove_dir_all(&ext).unwrap();
+        agent.dispatch_public("templates.save", json!({ "template": {
+            "name": "Shops", "pattern": "T {n}", "proxy_id": "", "tags": ["tpl"], "status": "warming",
+            "start_urls": [], "languages": [], "timezone": "", "notes": "",
+            "extensions": [{ "stash": kept["stash"], "name": kept["name"], "version": kept["version"] }],
+        }})).await.unwrap();
+        let t = super::call(&agent, "templates.list", json!({})).await.unwrap();
+        assert_eq!(t[0]["name"], "Shops");
+        let r = super::call(&agent, "api.create", json!({ "template": "Shops", "count": 1 })).await.unwrap();
+        let tid = r["created"][0].as_str().unwrap().to_string();
+        assert_eq!(r["extensions"][0]["installed"], json!([tid]), "{r}");
+        let list = agent.dispatch_public("profiles.list", json!({})).await.unwrap();
+        let p = list.as_array().unwrap().iter().find(|p| p["id"] == json!(tid)).unwrap();
+        assert_eq!((p["name"].as_str(), p["status"].as_str()), (Some("T 1"), Some("warming")));
+        assert!(super::call(&agent, "api.create", json!({ "template": "Nope" })).await.is_err());
+
+        // Changed and trashed; a stranger's id is refused.
+        super::call(&agent, "api.update", json!({ "id": solo, "name": "Solo 2", "tags": ["x"] })).await.unwrap();
+        let list = agent.dispatch_public("profiles.list", json!({})).await.unwrap();
+        let p = list.as_array().unwrap().iter().find(|p| p["id"] == json!(solo)).unwrap();
+        assert_eq!((p["name"].as_str(), p["tags"].clone()), (Some("Solo 2"), json!(["x"])));
+        let err = super::call(&agent, "api.update", json!({ "id": "nope", "name": "x" })).await.unwrap_err();
+        assert!(format!("{err:#}").contains("not a profile on this machine"), "{err:#}");
+        let r = super::call(&agent, "api.extensions", json!({ "ids": [solo, "nope"], "extensions": [{ "stash": ext_id }] })).await.unwrap();
+        assert_eq!(r["results"][0]["installed"], json!([solo]), "{r}");
+        assert_eq!(r["skipped"][0]["reason"], "not_here");
+        super::call(&agent, "api.trash", json!({ "id": solo })).await.unwrap();
+        assert!(!agent.has_local_profile(&solo).await.unwrap(), "in the Trash");
+
+        // The same over the socket a script uses: the routes are wired, and a
+        // page is still refused.
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let token = super::token().unwrap();
+        let server = tokio::spawn(super::serve_on(listener, std::sync::Arc::clone(&agent), token.clone()));
+        let http = |method: &'static str, path: &'static str, body: String, origin: bool| {
+            let token = token.clone();
+            async move {
+                let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+                let head = format!(
+                    "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\n{}Content-Length: {}\r\n\r\n{body}",
+                    if origin { "Origin: https://site.example\r\n" } else { "" },
+                    body.len()
+                );
+                s.write_all(head.as_bytes()).await.unwrap();
+                let mut out = String::new();
+                s.read_to_string(&mut out).await.unwrap();
+                out
+            }
+        };
+        let r = http("POST", "/v1/profiles", json!({ "name": "Wire" }).to_string(), false).await;
+        assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"created\""), "{r}");
+        let r = http("GET", "/v1/templates", String::new(), false).await;
+        assert!(r.starts_with("HTTP/1.1 200") && r.contains("Shops"), "{r}");
+        let r = http("POST", "/v1/profiles/update", json!({ "id": "nope" }).to_string(), false).await;
+        assert!(r.starts_with("HTTP/1.1 400") && r.contains("not a profile on this machine"), "{r}");
+        let r = http("POST", "/v1/profiles", "{}".into(), true).await;
+        assert!(r.starts_with("HTTP/1.1 403"), "{r}");
+        server.abort();
+
+        unsafe { std::env::remove_var("FURY_HOME") };
         std::fs::remove_dir_all(&home).ok();
     }
 

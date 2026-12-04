@@ -111,7 +111,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "fury_create_profiles",
         description: "Create one profile or a batch on this machine. Each gets its own fingerprint seed. \
-                      Without a persona, machines are spread by how common they are (or restricted to `os`). \
+                      Without a persona, machines of this computer's OS (or of `os`) are spread by how common they are. \
                       Give each account its own proxy: profiles sharing one exit are linked by it.",
         schema: || json!({ "type": "object", "properties": {
             "name": { "type": "string", "description": "Name, or a pattern with {n} for a batch, e.g. \"Shop {n}\"" },
@@ -506,24 +506,7 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
         }
         "fury_update_profile" => {
             let id = resolve(backend, args).await?.local_only()?.id;
-            let all = backend("profiles.list", json!({})).await?;
-            let mut p = all
-                .as_array()
-                .and_then(|a| a.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(&id)).cloned())
-                .ok_or_else(|| anyhow::anyhow!("that profile is not on this machine"))?;
-            if p.get("running").and_then(Value::as_bool) == Some(true) {
-                anyhow::bail!("the profile is open; close it first (fury_stop_profile)");
-            }
-            if let Some(n) = s(args, "name") { p["name"] = json!(n); }
-            if let Some(t) = args.get("tags").filter(|v| v.is_array()) { p["tags"] = t.clone(); }
-            if let Some(st) = args.get("stage").and_then(Value::as_str) { p["status"] = json!(st.trim()); }
-            if let Some(u) = args.get("start_urls").filter(|v| v.is_array()) { p["start_urls"] = u.clone(); }
-            if let Some(px) = args.get("proxy").and_then(Value::as_str) {
-                p["proxy_id"] = if px.trim().is_empty() { Value::Null } else { json!(proxy_ref(backend, px.trim()).await?) };
-                p["proxy"] = Value::Null;
-            }
-            backend("profiles.upsert", p).await?;
-            Ok(text(&json!({ "updated": id })))
+            Ok(text(&update_local(backend, &id, args).await?))
         }
         "fury_add_proxies" => {
             let lines = s(args, "lines").ok_or_else(|| anyhow::anyhow!("lines is required"))?;
@@ -790,6 +773,34 @@ fn farm_summary(list: &Value) -> Value {
     json!({ "now_unix_ms": list.get("now_ms"), "plans": out })
 }
 
+/// Change a profile of this machine: only the fields given. Shared with the
+/// Local API's `POST /v1/profiles/update` (http.rs), so the two cannot come to
+/// disagree about what a change may touch. Never the fingerprint.
+pub(crate) async fn update_local(backend: &Backend, id: &str, args: &Value) -> anyhow::Result<Value> {
+    let all = backend("profiles.list", json!({})).await?;
+    let mut p = all
+        .as_array()
+        .and_then(|a| a.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(id)).cloned())
+        .ok_or_else(|| anyhow::anyhow!("that profile is not on this machine"))?;
+    if p.get("running").and_then(Value::as_bool) == Some(true) {
+        anyhow::bail!("the profile is open; close it first");
+    }
+    if let Some(n) = s(args, "name") { p["name"] = json!(n); }
+    if let Some(t) = args.get("tags").filter(|v| v.is_array()) { p["tags"] = t.clone(); }
+    if let Some(st) = args.get("stage").and_then(Value::as_str) { p["status"] = json!(st.trim()); }
+    if let Some(u) = args.get("start_urls").filter(|v| v.is_array()) { p["start_urls"] = u.clone(); }
+    if let Some(n) = args.get("notes").and_then(Value::as_str) { p["notes"] = json!(n); }
+    if let Some(px) = args.get("proxy").and_then(Value::as_str) {
+        p["proxy_id"] = if px.trim().is_empty() { Value::Null } else { json!(proxy_ref(backend, px.trim()).await?) };
+        p["proxy"] = Value::Null;
+    } else if let Some(line) = s(args, "proxy_line") {
+        p["proxy_id"] = json!(import_one_proxy(backend, line).await?);
+        p["proxy"] = Value::Null;
+    }
+    backend("profiles.upsert", p).await?;
+    Ok(json!({ "updated": id }))
+}
+
 /// "Windows 11", "windows", "macOS 15", "mac" -> "windows" | "macos".
 fn os_word(os: &str) -> String {
     let o = os.to_lowercase();
@@ -797,7 +808,7 @@ fn os_word(os: &str) -> String {
 }
 
 /// A saved proxy by id or by name.
-async fn proxy_ref(backend: &Backend, want: &str) -> anyhow::Result<String> {
+pub(crate) async fn proxy_ref(backend: &Backend, want: &str) -> anyhow::Result<String> {
     let all = backend("proxies.list", json!({})).await?;
     let all = all.as_array().cloned().unwrap_or_default();
     let field = |p: &Value, k: &str| p.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -813,7 +824,7 @@ async fn proxy_ref(backend: &Backend, want: &str) -> anyhow::Result<String> {
 }
 
 /// Save one proxy line and return its id.
-async fn import_one_proxy(backend: &Backend, line: &str) -> anyhow::Result<String> {
+pub(crate) async fn import_one_proxy(backend: &Backend, line: &str) -> anyhow::Result<String> {
     let r = backend("proxies.importMany", json!({ "text": line })).await?;
     if let Some(id) = r.pointer("/saved/0/id").and_then(Value::as_str) {
         return Ok(id.to_string());
@@ -824,7 +835,11 @@ async fn import_one_proxy(backend: &Backend, line: &str) -> anyhow::Result<Strin
 
 /// A persona of this OS, the common ones more likely, as the window does.
 async fn pick_persona(backend: &Backend, os: Option<&str>) -> anyhow::Result<String> {
-    let want = os.map(os_word);
+    // No OS asked for: this computer's, as the window's batch does. A Mac
+    // persona on a Windows machine is caught by fingerprint.com and the like
+    // (the profile dialog warns about it); a tester on Windows showed a
+    // checker flagging a Mac persona on 04.12.2026.
+    let want = os.map(os_word).or_else(|| fury_shared::catalogue::host_os().map(os_word));
     let all = backend("personas.list", json!({})).await?;
     let pool: Vec<(String, f64)> = all
         .as_array()

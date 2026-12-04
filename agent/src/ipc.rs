@@ -1052,6 +1052,7 @@ impl Agent {
                         .cmp(&b.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase())
                 });
                 write_templates(&list)?;
+                prune_stash(&list);
                 Ok(json!({ "saved": name }))
             }
             "templates.delete" => {
@@ -1059,6 +1060,7 @@ impl Agent {
                 let mut list = read_templates().as_array().cloned().unwrap_or_default();
                 list.retain(|t| t.get("name").and_then(|v| v.as_str()) != Some(name.as_str()));
                 write_templates(&list)?;
+                prune_stash(&list);
                 Ok(json!({ "deleted": true }))
             }
 
@@ -1082,6 +1084,20 @@ impl Agent {
                 let mut out = serde_json::to_value(installed)?;
                 out["key_source"] = json!(source.key_source());
                 Ok(out)
+            }
+
+            // Keep an extension for a template: the package or folder the
+            // window was handed, unpacked once with its key pinned, so every
+            // batch made from the template installs the same id. Returns what
+            // the template stores: `{ stash: <id>, name, version }`.
+            "extensions.stash" => {
+                let source = extension_source(&params)?;
+                let dir = paths::extension_stash_dir().join(source.id());
+                let x = source.install(&dir)?;
+                Ok(json!({
+                    "stash": x.id, "name": x.name, "version": x.version,
+                    "key_source": source.key_source(),
+                }))
             }
 
             "extensions.list" => {
@@ -1898,7 +1914,9 @@ impl Agent {
                 let pattern = if pattern.is_empty() {
                     if template.name.trim().is_empty() { "Profile {n}".to_string() }
                     else { format!("{} {{n}}", template.name.trim()) }
-                } else if pattern.contains("{n}") {
+                } else if pattern.contains("{n}") || (count == 1 && params.get("name_exact").and_then(|v| v.as_bool()) == Some(true)) {
+                    // `name_exact`: one profile named as asked, for the Local
+                    // API, where "Shop" should not come back as "Shop 1".
                     pattern
                 } else {
                     format!("{pattern} {{n}}")
@@ -1906,7 +1924,15 @@ impl Agent {
 
                 // Absent means "spread them over this computer's OS's machines
                 // by how common each is" — see catalogue::pick_weighted_on.
+                // `os` ("windows", "macos") spreads them over that OS's instead.
                 let pick_persona = template.persona_id.trim().is_empty();
+                let os: Option<&'static str> = match params.get("os").and_then(|v| v.as_str()).map(str::trim) {
+                    None | Some("") => fury_shared::catalogue::host_os(),
+                    Some(o) if o.to_lowercase().contains("win") => Some("Windows"),
+                    Some(o) if o.to_lowercase().contains("mac") => Some("macOS"),
+                    Some(o) if o.to_lowercase().contains("android") => Some("Android"),
+                    Some(o) => anyhow::bail!("os {o:?}: say windows, macos or android"),
+                };
 
                 let mut made = Vec::new();
                 let mut failed = Vec::new();
@@ -1916,11 +1942,7 @@ impl Agent {
                     p.fp_seed = 0;
                     p.name = pattern.replace("{n}", &i.to_string());
                     if pick_persona {
-                        p.persona_id = fury_shared::catalogue::pick_weighted_on(
-                            rand::random(),
-                            fury_shared::catalogue::host_os(),
-                        )
-                        .id;
+                        p.persona_id = fury_shared::catalogue::pick_weighted_on(rand::random(), os).id;
                     }
                     if let Ok(persona) = crate::personas::load(&p.persona_id) {
                         p.overrides.settle_for_new_profile(&persona);
@@ -1933,7 +1955,17 @@ impl Agent {
                         Err(e) => failed.push(json!({ "n": i, "error": e.to_string() })),
                     }
                 }
-                Ok(json!({ "created": made, "failed": failed }))
+                // A template's extensions (tester, 04.12.2026: "a template that
+                // puts the extension from a folder into every profile"). Into
+                // the ones made; a failure is named per extension and does not
+                // undo the batch.
+                let specs = params.get("extensions").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                let mut out = json!({ "created": made, "failed": failed });
+                if !specs.is_empty() && !made.is_empty() {
+                    // Boxed: the installs dispatch, and this is dispatch.
+                    out["extensions"] = json!(Box::pin(install_extension_specs(self, &made, &specs)).await);
+                }
+                Ok(out)
             }
 
             // Copy a profile's setup without copying its identity.
@@ -3914,6 +3946,26 @@ fn add_webrtc_exit(config: &mut serde_json::Value, exit_ip: Option<&str>) {
 fn extension_source(params: &serde_json::Value) -> anyhow::Result<crate::ext::Source> {
     use base64::Engine;
     let b64 = base64::engine::general_purpose::STANDARD;
+    // A kept extension (a template's) and a folder on disk (the Local API's
+    // `path`) are both folders, read the way the window reads a chosen one.
+    let folder = match (params.get("stash").and_then(|v| v.as_str()), params.get("path").and_then(|v| v.as_str())) {
+        (Some(id), _) => {
+            // Joined into a path, so it has to look like an id.
+            if !fury_shared::extensions::is_id(id) {
+                anyhow::bail!("{id:?} is not an extension id");
+            }
+            let dir = paths::extension_stash_dir().join(id);
+            if !dir.is_dir() {
+                anyhow::bail!("the template's extension {id} is no longer kept on this machine; add it to the template again");
+            }
+            Some(dir)
+        }
+        (None, Some(path)) if std::path::Path::new(path).is_dir() => Some(std::path::PathBuf::from(path)),
+        _ => None,
+    };
+    if let Some(dir) = folder {
+        return crate::ext::Source::new(None, Some(read_folder(&dir)?), &paths::extension_keys_file());
+    }
     let bytes = match params.get("package_b64").or_else(|| params.get("crx_b64")).and_then(|v| v.as_str()) {
         Some(text) => Some(b64.decode(text).map_err(|e| anyhow::anyhow!("the package is not base64: {e}"))?),
         None => match params.get("path").and_then(|v| v.as_str()) {
@@ -3935,6 +3987,102 @@ fn extension_source(params: &serde_json::Value) -> anyhow::Result<crate::ext::So
         None => None,
     };
     crate::ext::Source::new(bytes, files, &paths::extension_keys_file())
+}
+
+/// An unpacked extension's files, paths relative to `dir`, as the window sends
+/// a chosen folder (ExtensionPackage.tsx): hidden entries left out, and the
+/// same 100 MB ceiling, because a folder bigger than that is a parent folder
+/// or a project with node_modules, not one extension.
+fn read_folder(dir: &std::path::Path) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
+    const MAX: u64 = 100 * 1024 * 1024;
+    let mut out = Vec::new();
+    let mut total = 0u64;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(at) = stack.pop() {
+        for entry in std::fs::read_dir(&at).map_err(|e| anyhow::anyhow!("reading {}: {e}", at.display()))? {
+            let entry = entry?;
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                stack.push(entry.path());
+            } else if kind.is_file() {
+                total += entry.metadata()?.len();
+                if total > MAX {
+                    anyhow::bail!("{} is over 100 MB: not one extension", dir.display());
+                }
+                let rel = entry.path().strip_prefix(dir)?.to_string_lossy().replace('\\', "/");
+                out.push((rel, std::fs::read(entry.path())?));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// What one template or API caller asked to have installed, after a batch:
+/// a kept extension (`stash`), a folder or package on disk (`path`), or a Web
+/// Store id (`store_id`, fetched through each profile's own proxy). One result
+/// per entry, in order; a failure is reported in its entry and the others go on.
+pub(crate) async fn install_extension_specs(
+    agent: &Agent,
+    profile_ids: &[String],
+    specs: &[serde_json::Value],
+) -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    for spec in specs {
+        let r = if let Some(id) = spec.get("store_id").and_then(|v| v.as_str()) {
+            agent
+                .dispatch("extensions.install_from_store", serde_json::json!({ "profile_ids": profile_ids, "ext_id": id }))
+                .await
+        } else if spec.get("stash").is_some() || spec.get("path").is_some() {
+            let mut params = serde_json::json!({ "profile_ids": profile_ids });
+            for k in ["stash", "path"] {
+                if let Some(v) = spec.get(k) {
+                    params[k] = v.clone();
+                }
+            }
+            agent.dispatch("extensions.install_many", params).await
+        } else {
+            Err(anyhow::anyhow!("an extension needs store_id, path or stash"))
+        };
+        out.push(match r {
+            Ok(mut v) => {
+                v["spec"] = spec.clone();
+                v
+            }
+            Err(e) => serde_json::json!({ "spec": spec, "error": format!("{e:#}") }),
+        });
+    }
+    out
+}
+
+/// The kept extensions no template names any more are removed: a template is
+/// the only reason one is kept.
+fn prune_stash(templates: &[serde_json::Value]) {
+    let named: std::collections::HashSet<String> = templates
+        .iter()
+        .filter_map(|t| t.get("extensions").and_then(|v| v.as_array()))
+        .flatten()
+        .filter_map(|e| e.get("stash").and_then(|v| v.as_str()).map(str::to_string))
+        .collect();
+    let Ok(entries) = std::fs::read_dir(paths::extension_stash_dir()) else { return };
+    // Kept a day after the last template let go of it: the batch dialog keeps
+    // one for a batch that is not saved as a template, and deleting another
+    // template while that dialog is open must not take it away.
+    let fresh = |e: &std::fs::DirEntry| {
+        e.metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age < std::time::Duration::from_secs(24 * 3600))
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !named.contains(&name) && !fresh(&entry) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 fn str_param(params: &serde_json::Value, name: &str) -> anyhow::Result<String> {

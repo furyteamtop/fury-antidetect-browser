@@ -450,6 +450,25 @@ export interface ProfileTemplate {
   languages: string[];
   timezone: string;
   notes: string;
+  /** Installed into every profile of a batch made from the template.
+   *  Absent in templates saved before 0.8.0. */
+  extensions?: TemplateExtension[];
+}
+
+/** An extension a batch installs: one the agent keeps for templates (a
+ *  package or folder the person chose, `extensions.stash`), or a Web Store id
+ *  fetched through each profile's own proxy. */
+export type TemplateExtension =
+  | { stash: string; name: string; version: string }
+  | { store_id: string; name: string };
+
+/** What a batch's install of one extension came to. */
+export interface BatchExtensionResult {
+  spec: TemplateExtension;
+  extension?: { id: string; name: string; version: string } | null;
+  installed?: string[];
+  skipped?: { id: string; reason: string }[];
+  error?: string;
 }
 
 /** Where the key pinning an extension's id came from (agent ext.rs): the
@@ -1364,8 +1383,12 @@ export const api = {
     namePattern: string,
     template: unknown,
     origin?: Origin,
-  ): Promise<{ created: unknown[]; failed: { n: number; error: string }[] }> =>
-    cmd("create_profiles", { count, namePattern, template, origin: origin ?? null }),
+    extensions?: TemplateExtension[],
+  ): Promise<{ created: unknown[]; failed: { n: number; error: string }[]; extensions?: BatchExtensionResult[] }> =>
+    cmd("create_profiles", { count, namePattern, template, origin: origin ?? null, extensions: extensions ?? null }),
+  /** Keep a chosen package or folder for templates; answers what one stores. */
+  stashExtension: (pkg: ExtensionPackage): Promise<{ stash: string; name: string; version: string; key_source: KeySource }> =>
+    cmd("stash_extension", { ...pkg }),
   /** Saved answers to the batch dialog, by name (docs/16 5.6). */
   templates: (): Promise<ProfileTemplate[]> => cmd("templates"),
   saveTemplate: (template: ProfileTemplate): Promise<{ saved: string }> => cmd("save_template", { template }),

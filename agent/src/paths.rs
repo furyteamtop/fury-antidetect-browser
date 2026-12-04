@@ -148,6 +148,15 @@ pub fn extension_keys_file() -> PathBuf {
     data_dir().join("extension-keys.json")
 }
 
+/// Extensions kept for templates, unpacked and with their key pinned, one
+/// folder per extension id: a template names one, and every batch made from
+/// it installs this copy (ipc.rs, `extensions.stash`). The shell cannot hand
+/// the agent a path, only a folder's bytes at the moment it was chosen, so the
+/// bytes are kept here rather than read again from where the person had them.
+pub fn extension_stash_dir() -> PathBuf {
+    data_dir().join("extension-stash")
+}
+
 /// Where this profile's unpacked extensions sit.
 ///
 /// INSIDE the profile directory, which means the team bundle carries them

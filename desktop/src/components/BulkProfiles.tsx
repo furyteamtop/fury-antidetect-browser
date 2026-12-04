@@ -2,17 +2,20 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { useEffect, useState } from "react";
-import { api, type LocalProxy, type Profile, type ProfileTemplate } from "../api";
+import { api, type BatchExtensionResult, type CatalogueEntry, type LocalProxy, type Profile, type ProfileTemplate, type TemplateExtension } from "../api";
 import { useI18n } from "../i18n";
 import { countryPrefix } from "../flag";
 import { SUGGESTED } from "../status";
+import { keyNote, PackageButtons, packageError, skipReason } from "./ExtensionPackage";
 import { Select } from "./Select";
 import { SuggestInput } from "./SuggestInput";
 
 // `created` is only ever counted. Locally the agent returns ids; on a team
 // server each entry is whatever the create endpoint answered, and pinning that
 // shape here would make this file break whenever the server's does.
-type Made = { created: unknown[]; failed?: { n: number; error: string }[] };
+type Made = { created: unknown[]; failed?: { n: number; error: string }[]; extensions?: BatchExtensionResult[] };
+
+const extKey = (x: TemplateExtension) => ("stash" in x ? x.stash : x.store_id);
 
 /** Making many profiles at once, and copying one.
  *
@@ -64,6 +67,13 @@ export function BulkProfiles({
   const [timezone, setTimezone] = useState("");
   const [notes, setNotes] = useState("");
   const [more, setMore] = useState(false);
+  // Installed into every profile of the batch (tester, 04.12.2026: "a
+  // template that puts the extension from a folder into every profile").
+  const [extensions, setExtensions] = useState<TemplateExtension[]>([]);
+  const [catalogue, setCatalogue] = useState<CatalogueEntry[]>([]);
+  const [fromCatalogue, setFromCatalogue] = useState("");
+  const [extBusy, setExtBusy] = useState(false);
+  const [extNote, setExtNote] = useState<string | null>(null);
   // Saved templates: the same answers under a name, kept by the agent.
   const [templates, setTemplates] = useState<ProfileTemplate[]>([]);
   const [templateName, setTemplateName] = useState("");
@@ -79,6 +89,7 @@ export function BulkProfiles({
   useEffect(() => {
     if (cloning) return;
     void api.templates().then(setTemplates).catch(() => setTemplates([]));
+    void api.extensionCatalogue().then(setCatalogue).catch(() => setCatalogue([]));
   }, [cloning]);
   // The proxies of the world the batch goes to, not of the shell's mode.
   useEffect(() => {
@@ -97,6 +108,7 @@ export function BulkProfiles({
     languages: split(languages),
     timezone: timezone.trim(),
     notes,
+    extensions,
   });
   const apply = (tp: ProfileTemplate) => {
     setPattern(tp.pattern || "Profile {n}");
@@ -107,6 +119,7 @@ export function BulkProfiles({
     setLanguages(tp.languages.join(", "));
     setTimezone(tp.timezone ?? "");
     setNotes(tp.notes ?? "");
+    setExtensions(tp.extensions ?? []);
     setTemplateName(tp.name);
     if (tp.status || tp.start_urls.length || tp.languages.length || tp.timezone || tp.notes) setMore(true);
   };
@@ -265,6 +278,75 @@ export function BulkProfiles({
                       />
                     </div>
                   </div>
+                  <div className="field">
+                    <label>{t("bp.extensions")}</label>
+                    <div>
+                      {extensions.length > 0 && (
+                        <ul className="hint" style={{ paddingLeft: 0, listStyle: "none", margin: "0 0 var(--s-2)" }}>
+                          {extensions.map((x) => (
+                            <li key={extKey(x)} className="row" style={{ alignItems: "baseline" }}>
+                              <span style={{ color: "var(--text)" }}>
+                                {x.name}
+                                {"version" in x && x.version ? <span className="muted"> {x.version}</span> : null}
+                              </span>
+                              <button
+                                className="linky"
+                                disabled={busy}
+                                onClick={() => setExtensions(extensions.filter((y) => extKey(y) !== extKey(x)))}
+                              >
+                                {t("row.delete")}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <div className="row">
+                        <Select value={fromCatalogue} onChange={(e) => setFromCatalogue(e.target.value)} disabled={busy || extBusy}>
+                          <option value="">{t("pe.choose")}</option>
+                          {catalogue
+                            .filter((c) => !extensions.some((x) => extKey(x) === c.id))
+                            .map((c) => (
+                              <option key={c.id} value={c.id}>{c.name}</option>
+                            ))}
+                        </Select>
+                        <button
+                          disabled={busy || extBusy || !fromCatalogue}
+                          onClick={() => {
+                            const c = catalogue.find((x) => x.id === fromCatalogue);
+                            if (c) setExtensions([...extensions, { store_id: c.id, name: c.name }]);
+                            setFromCatalogue("");
+                          }}
+                        >
+                          {t("pe.add")}
+                        </button>
+                      </div>
+                      <div className="row" style={{ marginTop: "var(--s-2)" }}>
+                        <PackageButtons
+                          disabled={busy || extBusy}
+                          fileLabel={t("ext.addFile")}
+                          folderLabel={t("ext.addFolder")}
+                          onError={(e) => setError(packageError(t, say, e))}
+                          onPicked={async (pkg, label) => {
+                            setExtBusy(true);
+                            setError(null);
+                            setExtNote(null);
+                            try {
+                              const kept = await api.stashExtension(pkg);
+                              const one: TemplateExtension = { stash: kept.stash, name: kept.name || label, version: kept.version };
+                              setExtensions([...extensions.filter((x) => extKey(x) !== kept.stash), one]);
+                              setExtNote(keyNote(t, kept.key_source, one.name, kept.stash) || null);
+                            } catch (e) {
+                              setError(packageError(t, say, e));
+                            } finally {
+                              setExtBusy(false);
+                            }
+                          }}
+                        />
+                      </div>
+                      {extNote && <p className="hint">{extNote}</p>}
+                      <p className="hint">{t("bp.extensionsHint")}</p>
+                    </div>
+                  </div>
                   {!more ? (
                     <div className="field">
                       <div />
@@ -365,6 +447,22 @@ export function BulkProfiles({
           {made && (
             <>
               <p>{t("bp.made", { n: made.created.length })}</p>
+              {(made.extensions ?? []).map((r) => {
+                const name = r.extension?.name || r.spec.name;
+                const skipped = (r.skipped ?? []).map((x) => skipReason(t, x.reason));
+                return (
+                  <div key={extKey(r.spec)}>
+                    {(r.installed?.length ?? 0) > 0 && (
+                      <p className="hint">{t("exv.installed", { name, n: r.installed?.length ?? 0 })}</p>
+                    )}
+                    {(r.error || skipped.length > 0) && (
+                      <p className="error">
+                        {t("bp.extFailed", { name, why: r.error ? say(r.error) : [...new Set(skipped)].join("; ") })}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
               {(made.failed?.length ?? 0) > 0 && (
                 <div className="settingsGroup">
                   <h2>{t("bp.failed", { n: made.failed?.length ?? 0 })}</h2>
@@ -430,7 +528,7 @@ export function BulkProfiles({
                           languages: split(languages).length > 0 ? split(languages) : null,
                           start_urls: split(startUrls),
                           last_opened_at: null,
-                        }, where),
+                        }, where, extensions),
                       );
                     }
                   } catch (e) {
