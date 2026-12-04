@@ -497,6 +497,24 @@ async fn call_tool(backend: &Backend, name: &str, args: &Value) -> anyhow::Resul
                 }
             }
             let mut out = json!({ "created": created, "failed": failed });
+            // Said when the machines are of another OS than this computer's:
+            // allowed, because the person may mean it, but checkers flag it.
+            if let Some(host) = fury_shared::catalogue::host_os() {
+                let asked = match (s(args, "persona"), s(args, "os")) {
+                    (Some(id), _) => backend("personas.list", json!({})).await?
+                        .as_array()
+                        .and_then(|a| a.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(id)).cloned())
+                        .and_then(|p| p.get("os").and_then(Value::as_str).map(os_word)),
+                    (None, Some(os)) => Some(os_word(os)),
+                    (None, None) => None,
+                };
+                if asked.is_some_and(|o| o != os_word(host)) {
+                    out["warning"] = json!(format!(
+                        "These machines are not {host}, the OS of this computer. Sites such as fingerprint.com flag that; \
+                         tell the person, and create them without os/persona to get {host} machines."
+                    ));
+                }
+            }
             if proxy_id.is_none() {
                 out["note"] = json!("No proxy: these profiles will not open until one is set (fury_update_profile).");
             } else if count > 1 {

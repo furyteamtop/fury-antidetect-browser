@@ -403,18 +403,21 @@ async fn call(
     let team_method = match method {
         "profile.launch" => "team.launch",
         "profile.stop" => "team.stop",
-        "api.create" => return create(agent, &params).await,
+        // Boxed, every one: the agent's dispatch is a very large future, and
+        // nesting it inline in these overflowed a 2 MB test-thread stack
+        // (debug build, 04.12.2026). Tokio's workers have the same 2 MB.
+        "api.create" => return Box::pin(create(agent, &params)).await,
         "api.update" => {
             let id = local_id(agent, &params).await?;
-            return crate::mcp::update_local(&*backend_of(agent), &id, &params).await;
+            return Box::pin(crate::mcp::update_local(&*backend_of(agent), &id, &params)).await;
         }
         "api.trash" => {
             let id = local_id(agent, &params).await?;
-            agent.dispatch_public("profiles.delete", serde_json::json!({ "id": id })).await?;
+            Box::pin(agent.dispatch_public("profiles.delete", serde_json::json!({ "id": id }))).await?;
             return Ok(serde_json::json!({ "trashed": id }));
         }
-        "api.extensions" => return extensions(agent, &params).await,
-        _ => return agent.dispatch_public(method, params).await,
+        "api.extensions" => return Box::pin(extensions(agent, &params)).await,
+        _ => return Box::pin(agent.dispatch_public(method, params)).await,
     };
     let id = params.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
     if id.is_empty() || agent.has_local_profile(&id).await? {
@@ -477,7 +480,7 @@ async fn create(agent: &Arc<crate::ipc::Agent>, p: &serde_json::Value) -> anyhow
     let backend = backend_of(agent);
     let template = match text_of(p, "template") {
         Some(name) => {
-            let all = agent.dispatch_public("templates.list", json!({})).await?;
+            let all = Box::pin(agent.dispatch_public("templates.list", json!({}))).await?;
             all.as_array()
                 .and_then(|a| a.iter().find(|t| t.get("name").and_then(Value::as_str) == Some(name)).cloned())
                 .ok_or_else(|| anyhow::anyhow!("no template {name:?} (GET /v1/templates lists them)"))?
@@ -521,23 +524,49 @@ async fn create(agent: &Arc<crate::ipc::Agent>, p: &serde_json::Value) -> anyhow
         "start_urls": strings("start_urls").unwrap_or_default(),
         "allow_no_proxy": false, "last_opened_at": null,
     });
+    // A named machine has to exist (a typo would make profiles that never
+    // open), and one of another OS than this computer's is allowed but said:
+    // checkers catch it (the profile dialog warns the same way).
+    let host = fury_shared::catalogue::host_os();
+    let mut other_os: Option<String> = None;
+    if let Some(want) = text_of(p, "persona") {
+        let all = Box::pin(agent.dispatch_public("personas.list", json!({}))).await?;
+        let found = all
+            .as_array()
+            .and_then(|a| a.iter().find(|x| x.get("id").and_then(Value::as_str) == Some(want)).cloned())
+            .ok_or_else(|| anyhow::anyhow!("no machine {want:?} (GET /v1/personas lists them)"))?;
+        let os = found.get("os").and_then(Value::as_str).unwrap_or_default().split(' ').next().unwrap_or_default().to_string();
+        if host.is_some_and(|h| h != os) {
+            other_os = Some(os);
+        }
+    } else if let Some(os) = text_of(p, "os") {
+        let os = os.to_lowercase();
+        let named = if os.contains("win") { "Windows" } else if os.contains("mac") { "macOS" } else if os.contains("android") { "Android" } else { "" };
+        if host.is_some_and(|h| !named.is_empty() && h != named) {
+            other_os = Some(named.to_string());
+        }
+    }
     let extensions = field("extensions", "extensions").unwrap_or_else(|| json!([]));
     if !extensions.is_array() {
         anyhow::bail!("extensions is a list: [{{\"path\": \"/path/to/folder\"}}, {{\"store_id\": \"...\"}}]");
     }
-    let mut r = agent
-        .dispatch_public(
-            "profiles.createMany",
-            json!({
-                "count": count, "name_pattern": name, "name_exact": true, "template": profile,
-                "os": text_of(p, "os"), "extensions": extensions,
-            }),
-        )
-        .await?;
+    let mut r = Box::pin(agent.dispatch_public(
+        "profiles.createMany",
+        json!({
+            "count": count, "name_pattern": name, "name_exact": true, "template": profile,
+            "os": text_of(p, "os"), "extensions": extensions,
+        }),
+    ))
+    .await?;
     if proxy_id.is_none() {
         r["note"] = json!("No proxy: these profiles will not open until one is set (POST /v1/profiles/update with proxy or proxy_line).");
     } else if count > 1 {
         r["note"] = json!("All of them share one proxy. Give each account its own exit before using them.");
+    }
+    if let (Some(os), Some(h)) = (other_os, host) {
+        r["warning"] = json!(format!(
+            "These are {os} machines on a {h} computer. Checkers such as fingerprint.com flag a profile whose OS is not the computer's; leave out os and persona to get {h} machines."
+        ));
     }
     Ok(r)
 }
@@ -582,7 +611,7 @@ async fn extensions(agent: &Arc<crate::ipc::Agent>, p: &serde_json::Value) -> an
             vec![one]
         }
     };
-    let results = if here.is_empty() { vec![] } else { crate::ipc::install_extension_specs(agent, &here, &specs).await };
+    let results = if here.is_empty() { vec![] } else { Box::pin(crate::ipc::install_extension_specs(agent, &here, &specs)).await };
     Ok(json!({ "results": results, "skipped": skipped }))
 }
 
@@ -835,6 +864,16 @@ mod tests {
         let ids: Vec<String> = serde_json::from_value(r["created"].clone()).unwrap();
         assert_eq!(ids.len(), 2, "{r}");
         assert!(r["note"].as_str().unwrap().contains("No proxy"), "{r}");
+        assert_eq!(r["machines"][0]["os"], "Windows", "the answer names each machine: {r}");
+        assert_eq!(
+            r.get("warning").is_some(),
+            fury_shared::catalogue::host_os().is_some_and(|h| h != "Windows"),
+            "a machine of another OS is said, and only then: {r}"
+        );
+        let err = super::call(&agent, "api.create", json!({ "name": "x", "persona": "no-such-machine" })).await.unwrap_err();
+        assert!(format!("{err:#}").contains("GET /v1/personas"), "{err:#}");
+        let st = super::call(&agent, "status", json!({})).await.unwrap();
+        assert_eq!(st["host_os"], json!(fury_shared::catalogue::host_os()));
         let installed = &r["extensions"][0];
         assert_eq!(installed["installed"].as_array().unwrap().len(), 2, "{r}");
         let ext_id = installed["extension"]["id"].as_str().unwrap().to_string();
@@ -851,6 +890,7 @@ mod tests {
 
         // One, named exactly; os left out means this computer's.
         let one = super::call(&agent, "api.create", json!({ "name": "Solo" })).await.unwrap();
+        assert!(one.get("warning").is_none(), "this computer's OS is not warned about: {one}");
         let solo = one["created"][0].as_str().unwrap().to_string();
         let list = agent.dispatch_public("profiles.list", json!({})).await.unwrap();
         let p = list.as_array().unwrap().iter().find(|p| p["id"] == json!(solo)).unwrap();

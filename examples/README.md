@@ -76,7 +76,7 @@ POST /v1/profiles
   "tags": ["etsy"], "stage": "warming", "notes": "",
   "start_urls": ["https://www.etsy.com/"],
   "languages": ["en-US", "en"], "timezone": "America/Denver",   // absent: follow the exit
-  "os": "windows",                    // or "macos"; absent: this computer's OS
+  "os": "windows",                    // or "macos"; absent: this computer's OS (best)
   "persona": "...",                   // or one machine from GET /v1/personas for all of them
   "template": "Shops",                // a template from the window; the fields above override it
   "extensions": [
@@ -86,8 +86,16 @@ POST /v1/profiles
 }
 ```
 
-The answer is `{"created": [ids], "failed": [...], "extensions": [one result per
-extension: installed ids and skipped ones with the reason]}`. A batch with one
+The answer is `{"created": [ids], "machines": [{"id", "name", "persona", "os"}],
+"failed": [...], "extensions": [one result per extension: installed ids and
+skipped ones with the reason]}`.
+
+**Which machine.** Leave out `os` and `persona` and every profile gets a machine
+of this computer's OS (`GET /v1/status` says which, as `host_os`), spread by how
+common each one is. That is the right choice almost always: checkers such as
+fingerprint.com flag a macOS profile on Windows and a Windows one on a Mac. To
+choose anyway, give `os` or one `persona` from `GET /v1/personas`; the answer then
+carries a `warning` when the machines are not of this computer's OS. A batch with one
 `proxy` shares that exit, and the answer says so: for one exit per account,
 create them one at a time, each with its own `proxy_line`.
 

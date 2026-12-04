@@ -783,6 +783,10 @@ impl Agent {
                 let running = self.running.lock().await;
                 Ok(json!({
                     "version": env!("CARGO_PKG_VERSION"),
+                    // The OS new profiles' machines come from unless a caller
+                    // names another (catalogue::pick_weighted_on). A machine
+                    // of another OS is caught by checkers.
+                    "host_os": fury_shared::catalogue::host_os(),
                     "core": self.core().map(|p| p.display().to_string()),
                     // Installed but the wrong Chrome: what it is and what is
                     // needed, for the shell to say so in its own language.
@@ -1935,6 +1939,7 @@ impl Agent {
                 };
 
                 let mut made = Vec::new();
+                let mut machines = Vec::new();
                 let mut failed = Vec::new();
                 for i in 1..=count {
                     let mut p = template.clone();
@@ -1944,11 +1949,18 @@ impl Agent {
                     if pick_persona {
                         p.persona_id = fury_shared::catalogue::pick_weighted_on(rand::random(), os).id;
                     }
-                    if let Ok(persona) = crate::personas::load(&p.persona_id) {
+                    let persona_os = crate::personas::load(&p.persona_id).ok().map(|persona| {
                         p.overrides.settle_for_new_profile(&persona);
-                    }
+                        persona.os.name.clone()
+                    });
                     match self.store.upsert_profile(&p).await {
-                        Ok(id) => made.push(id),
+                        Ok(id) => {
+                            // Which machine each one got, so a caller can see
+                            // it without a second request (a tester found a
+                            // Mac profile on Windows only through a checker).
+                            machines.push(json!({ "id": id, "name": p.name, "persona": p.persona_id, "os": persona_os }));
+                            made.push(id)
+                        }
                         // Partial success is the normal outcome of a loop over a
                         // database, and reporting only the count would leave an
                         // operator guessing which of the two hundred to redo.
@@ -1960,7 +1972,7 @@ impl Agent {
                 // the ones made; a failure is named per extension and does not
                 // undo the batch.
                 let specs = params.get("extensions").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-                let mut out = json!({ "created": made, "failed": failed });
+                let mut out = json!({ "created": made, "machines": machines, "failed": failed });
                 if !specs.is_empty() && !made.is_empty() {
                     // Boxed: the installs dispatch, and this is dispatch.
                     out["extensions"] = json!(Box::pin(install_extension_specs(self, &made, &specs)).await);
@@ -4032,8 +4044,7 @@ pub(crate) async fn install_extension_specs(
     let mut out = Vec::new();
     for spec in specs {
         let r = if let Some(id) = spec.get("store_id").and_then(|v| v.as_str()) {
-            agent
-                .dispatch("extensions.install_from_store", serde_json::json!({ "profile_ids": profile_ids, "ext_id": id }))
+            Box::pin(agent.dispatch("extensions.install_from_store", serde_json::json!({ "profile_ids": profile_ids, "ext_id": id })))
                 .await
         } else if spec.get("stash").is_some() || spec.get("path").is_some() {
             let mut params = serde_json::json!({ "profile_ids": profile_ids });
@@ -4042,7 +4053,7 @@ pub(crate) async fn install_extension_specs(
                     params[k] = v.clone();
                 }
             }
-            agent.dispatch("extensions.install_many", params).await
+            Box::pin(agent.dispatch("extensions.install_many", params)).await
         } else {
             Err(anyhow::anyhow!("an extension needs store_id, path or stash"))
         };
