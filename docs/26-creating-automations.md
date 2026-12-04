@@ -197,6 +197,68 @@ data directory (`~/Library/Application Support/Fury/automations/<name>/` on macO
 are automatically discovered and surfaced in Fury Desktop under the **Automations** tab.
 Users can launch them across selected profiles after reviewing imported code and monitor live log output.
 
+### The manifest: `automation.json`
+
+Every package has an `automation.json` at its top. Fury reads it to list the package, to start it, and
+to decide whether this build can run it.
+
+| Field | Required | What it is |
+|---|---|---|
+| `name` | yes | What the automation does, in a few words. Shown as the card's title. |
+| `summary` | yes | One or two sentences: what it opens, what it does there, when it stops. |
+| `author` | yes | The author's GitHub login. |
+| `entry` | yes | The script Fury starts, as a path inside the package with forward slashes. |
+| `licence` | yes | An SPDX identifier, such as `AGPL-3.0-or-later`. |
+| `fury` | yes | The oldest Fury release the package needs, as `>=X.Y.Z` (`>=0.7.9`). Only `>=` is accepted. |
+| `api` | yes | The automation API the package is written for, a whole number. Today `1`. |
+| `id` | no | Lower case letters, digits and hyphens. Defaults to the folder or file name. |
+| `runtime` | no | `python` or `node`. Defaults from the entry's extension (`.py`; `.js`, `.mjs`). |
+| `drives` | no | Any of `local-api`, `mcp`, `cdp`, `playwright`, `puppeteer`, `selenium`. Shown as tags. |
+| `requires` | no | What has to be installed, as text: `["python>=3.9", "playwright"]`. Shown, not installed. |
+| `inputs` | no | Settings the run dialog asks for and passes to the script. |
+| `version` | no | The package's own version, for people. Fury does not compare it. |
+
+### Versions and compatibility
+
+A package states two things, and Fury checks both before it runs it:
+
+* **`fury`: the oldest Fury release the package needs.** A package that uses an endpoint or a variable
+  added in 0.7.10 says `>=0.7.10`. On an older Fury its card says which release it needs and the Run
+  button is off. There is no upper bound: nobody can know which future release a package breaks on,
+  which is what `api` is for.
+* **`api`: the automation API it is written for.** The automation API is what Fury promises a package:
+  the Local API endpoints it calls, the variables the runner sets (`FURY_API_PORT`, `FURY_PROFILE_IDS`,
+  `FURY_HOME`, the inputs), the files on `PYTHONPATH` and how the entry script is started. Adding an
+  endpoint or a variable leaves the number as it is: old packages keep working. Changing or removing
+  one so that a package written for the old behaviour would break raises it, and the release notes say
+  what changed. A Fury build runs a range of API numbers (today only `1`). A package outside that range
+  is marked on its card: newer than this Fury (update Fury) or older than this Fury still supports (the
+  author has to update it). It is never started to fail halfway through a run.
+
+A package without `api` is taken as `1`, the API before the field existed. A `fury` field that is not a
+version marks the package as broken instead of guessing.
+
+### Checking a package before you send it
+
+```bash
+python3 examples/automations/check.py automations/my-automation/
+python3 examples/automations/check.py my-automation.fury
+```
+
+The checker needs only Python 3.9. It checks the manifest's fields and their form, that the entry script
+is inside the package, and what makes Fury refuse a package or ask again after each run: symbolic links,
+`__pycache__`, `.venv`, `node_modules`. CI runs it on every package in the repository. Passing means the
+package is well formed, not that it is reviewed or safe: that is the pull request review.
+
+### Official and imported packages
+
+Today there are two kinds: the built-in package, compiled into Fury from [`automations/`](../automations/)
+and run without a prompt, and imported packages, which ask for approval of every file before their first
+run and after any change. A signed channel for official packages, proposed in
+[issue 62](https://github.com/furyteamtop/fury-antidetect-browser/issues/62), is planned for when the
+catalogue has enough community packages to need it. A signature would say who published a package, not
+that it is harmless, so the review and the approval stay either way.
+
 ### Packaging as a `.fury` File
 
 Automations can be shared as a single `.fury` package file:

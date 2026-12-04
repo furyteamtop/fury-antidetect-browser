@@ -448,6 +448,12 @@ export function AutomationsView({
                     {auto.summary || auto.description}
                   </p>
 
+                  {auto.incompatible && (
+                    <p role="note" style={{ fontSize: "0.85em", color: "var(--danger, #ef4444)", margin: "0 0 12px" }}>
+                      {t(`auto.compat.${auto.incompatible.reason}` as Key, { needs: auto.incompatible.needs })}
+                    </p>
+                  )}
+
                   {/* Live Mini Console on Card when Running */}
                   {latestJob && latestJob.status === "running" && (
                     <div
@@ -542,7 +548,13 @@ export function AutomationsView({
                   >
                     {latestJob?.status === "running" ? `● ${t("auto.logs")}` : t("auto.logs")}
                   </button>
-                  <button className="primary" style={{ fontSize: "0.85em" }} onClick={() => setRunningTarget(auto)}>
+                  <button
+                    className="primary"
+                    style={{ fontSize: "0.85em" }}
+                    disabled={!!auto.incompatible}
+                    title={auto.incompatible ? t("auto.err.incompatible") : undefined}
+                    onClick={() => setRunningTarget(auto)}
+                  >
                     {t("auto.run")}
                   </button>
                 </div>

@@ -11,5 +11,6 @@
   ],
   "entry": "warm_up.py",
   "licence": "AGPL-3.0-or-later",
-  "fury": ">=0.6.9"
+  "fury": ">=0.6.9",
+  "api": 1
 }

@@ -43,12 +43,96 @@ pub struct AutomationManifest {
     pub licence: String,
     #[serde(default)]
     pub fury: String,
+    /// The automation API the package was written for (see
+    /// [`AUTOMATION_API`]). Missing means 1, the API before the field existed.
+    #[serde(default)]
+    pub api: Option<u32>,
+    /// Why this build cannot run the package, worked out here and never read
+    /// from the manifest.
+    #[serde(default, skip_deserializing)]
+    pub incompatible: Option<Incompatible>,
     #[serde(default)]
     pub path: String,
     #[serde(default)]
     pub is_builtin: bool,
     #[serde(default)]
     pub inputs: Vec<serde_json::Value>,
+}
+
+/// The automation API this build gives a package: the Local API endpoints it
+/// calls, the variables the runner sets (`FURY_API_PORT`, `FURY_PROFILE_IDS`,
+/// `FURY_HOME`, the inputs) and how the entry script is started.
+///
+/// Raised when one of those changes so that a package written against the old
+/// one would break. [`OLDEST_AUTOMATION_API`] is raised with it only when this
+/// build stops supporting the old behaviour, so older packages are marked
+/// incompatible instead of failing halfway through a run. Adding an endpoint
+/// or a variable is not a change: old packages keep working.
+///
+/// `examples/automations/check.py` names the same number; a test below keeps
+/// the two equal.
+pub const AUTOMATION_API: u32 = 1;
+pub const OLDEST_AUTOMATION_API: u32 = 1;
+
+/// Why a package cannot run on this build. `needs` is the version the package
+/// asked for, as the card shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Incompatible {
+    /// `newerFury`, `newerApi`, `olderApi` or `badFury`: the end of an
+    /// `auto.compat.*` key in the interface.
+    pub reason: &'static str,
+    pub needs: String,
+}
+
+/// `>=0.7.9`, `0.7.9`, `>=0.7` or `>=1` as (major, minor, patch); anything
+/// else is not a version. Only `>=` is accepted: a package says the oldest
+/// Fury it needs, and an upper bound would be a guess about releases that do
+/// not exist yet; the `api` number covers breaking changes instead.
+fn min_fury(spec: &str) -> Option<(u32, u32, u32)> {
+    let v = spec.trim();
+    let v = v.strip_prefix(">=").unwrap_or(v).trim();
+    let mut parts = v.split('.');
+    let mut next = |required: bool| match parts.next() {
+        Some(p) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => p.parse().ok(),
+        None if !required => Some(0),
+        _ => None,
+    };
+    let version = (next(true)?, next(false)?, next(false)?);
+    parts.next().is_none().then_some(version)
+}
+
+fn compatibility(m: &AutomationManifest, fury_version: &str) -> Option<Incompatible> {
+    let api = m.api.unwrap_or(1);
+    if api > AUTOMATION_API {
+        return Some(Incompatible {
+            reason: "newerApi",
+            needs: api.to_string(),
+        });
+    }
+    if api < OLDEST_AUTOMATION_API {
+        return Some(Incompatible {
+            reason: "olderApi",
+            needs: api.to_string(),
+        });
+    }
+    if m.fury.trim().is_empty() {
+        return None;
+    }
+    let Some(needs) = min_fury(&m.fury) else {
+        return Some(Incompatible {
+            reason: "badFury",
+            needs: m.fury.clone(),
+        });
+    };
+    let have = min_fury(fury_version).unwrap_or((u32::MAX, 0, 0));
+    (needs > have).then(|| Incompatible {
+        reason: "newerFury",
+        needs: format!("{}.{}.{}", needs.0, needs.1, needs.2),
+    })
+}
+
+fn mark_compatibility(m: &mut AutomationManifest) {
+    m.incompatible = compatibility(m, env!("CARGO_PKG_VERSION"));
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -118,6 +202,7 @@ fn builtin_manifest() -> Result<Option<AutomationManifest>, ApiErr> {
     manifest.id = builtin::ID.into();
     manifest.is_builtin = true;
     manifest.path = String::new();
+    mark_compatibility(&mut manifest);
     Ok(Some(manifest))
 }
 
@@ -167,6 +252,7 @@ fn scan_automations_dir(dir: &Path, out: &mut Vec<AutomationManifest>) {
                 }
                 manifest.path = p.display().to_string();
                 manifest.is_builtin = false;
+                mark_compatibility(&mut manifest);
                 out.push(manifest);
             }
         }
@@ -356,6 +442,15 @@ pub async fn automations_run(req: RunRequest) -> Result<ActiveJobInfo, ApiErr> {
         .find(|a| a.id == req.automation_id || (!a.path.is_empty() && a.path == req.automation_id))
         .ok_or_else(|| ApiErr::local("automation_not_found"))?;
 
+    if let Some(why) = &auto.incompatible {
+        return Err(ApiErr::coded(
+            "auto.err.incompatible",
+            format!(
+                "This automation does not work with this version of Fury ({}: {}).",
+                why.reason, why.needs
+            ),
+        ));
+    }
     validate_entry(&auto, req.approved_digest.as_deref())?;
     // The port the agent is listening on, as Settings or FURY_API_PORT set
     // it; then a knock to make sure it is really the API answering.
@@ -918,6 +1013,7 @@ fn import_zip(
     std::fs::rename(source, &dest).map_err(package_error)?;
     manifest.path = dest.display().to_string();
     manifest.is_builtin = false;
+    mark_compatibility(&mut manifest);
     if manifest.summary.is_empty() {
         manifest.summary = manifest.description.clone().unwrap_or_default();
     }
@@ -1181,5 +1277,85 @@ mod tests {
             assert!(import_zip(bytes, "example", root.path()).is_err());
             assert_eq!(root.path().read_dir().unwrap().count(), 0);
         }
+    }
+
+    fn manifest(fury: &str, api: Option<u32>) -> AutomationManifest {
+        let mut m: AutomationManifest = serde_json::from_str(MANIFEST).unwrap();
+        m.fury = fury.into();
+        m.api = api;
+        m
+    }
+
+    #[test]
+    fn a_package_says_the_oldest_fury_it_needs() {
+        assert_eq!(min_fury(">=0.7.9"), Some((0, 7, 9)));
+        assert_eq!(min_fury("0.7.9"), Some((0, 7, 9)));
+        assert_eq!(min_fury(">= 0.7"), Some((0, 7, 0)));
+        assert_eq!(min_fury(">=1"), Some((1, 0, 0)));
+        for bad in ["", ">=", "<0.8", "^0.7", "0.7.x", "0.7.9.1", "0..1", "latest", ">=0.7.9-beta"] {
+            assert_eq!(min_fury(bad), None, "{bad}");
+        }
+
+        assert_eq!(compatibility(&manifest("", None), "0.7.11"), None);
+        assert_eq!(compatibility(&manifest(">=0.6.9", None), "0.7.11"), None);
+        assert_eq!(compatibility(&manifest(">=0.7.11", Some(1)), "0.7.11"), None);
+        assert_eq!(
+            compatibility(&manifest(">=0.7.12", None), "0.7.11"),
+            Some(Incompatible { reason: "newerFury", needs: "0.7.12".into() })
+        );
+        assert_eq!(
+            compatibility(&manifest(">=0.10", None), "0.7.11"),
+            Some(Incompatible { reason: "newerFury", needs: "0.10.0".into() }),
+            "compared as numbers, not as text"
+        );
+        assert_eq!(compatibility(&manifest("soon", None), "0.7.11").unwrap().reason, "badFury");
+    }
+
+    #[test]
+    fn a_package_for_another_automation_api_does_not_run() {
+        assert_eq!(
+            compatibility(&manifest("", Some(AUTOMATION_API + 1)), "0.7.11").unwrap().reason,
+            "newerApi"
+        );
+        if OLDEST_AUTOMATION_API > 0 {
+            assert_eq!(
+                compatibility(&manifest("", Some(OLDEST_AUTOMATION_API - 1)), "0.7.11")
+                    .unwrap()
+                    .reason,
+                "olderApi"
+            );
+        }
+        let root = tempfile::tempdir().unwrap();
+        let bytes = package(&[
+            ("automation.json", r#"{"name":"Test","entry":"main.py","api":99}"#),
+            ("main.py", ""),
+        ]);
+        let auto = import_zip(bytes, "future", root.path()).unwrap();
+        assert_eq!(auto.incompatible.unwrap().reason, "newerApi");
+        // The manifest cannot declare itself compatible.
+        let mut found = Vec::new();
+        std::fs::write(
+            Path::new(&auto.path).join("automation.json"),
+            r#"{"name":"Test","entry":"main.py","api":99,"incompatible":null}"#,
+        )
+        .unwrap();
+        scan_automations_dir(root.path(), &mut found);
+        assert_eq!(found[0].incompatible.as_ref().unwrap().reason, "newerApi");
+    }
+
+    #[test]
+    fn the_shipped_packages_run_on_this_build() {
+        let builtin = builtin_manifest().unwrap().unwrap();
+        assert_eq!(builtin.incompatible, None);
+        assert_eq!(builtin.api, Some(AUTOMATION_API));
+    }
+
+    /// The contributors' checker states the API number on its own, so that it
+    /// runs without the repository; it must say the same as this build.
+    #[test]
+    fn the_package_checker_knows_this_automation_api() {
+        let checker = include_str!("../../../examples/automations/check.py");
+        assert!(checker.contains(&format!("\nAUTOMATION_API = {AUTOMATION_API}\n")));
+        assert!(checker.contains(&format!("\nOLDEST_AUTOMATION_API = {OLDEST_AUTOMATION_API}\n")));
     }
 }

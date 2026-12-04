@@ -234,6 +234,11 @@ jobs:
       - name: hunk headers count correctly
         run: python3 tools/ci/check-hunks.py
 
+      # The same check a contributor runs before sending an automation, over
+      # every package in the repository, the shipped one and the template.
+      - name: automation packages are well formed
+        run: python3 examples/automations/check.py automations/*/ examples/automations/_template
+
       # One changed character in a pull request sends donations elsewhere;
       # tools/ci/check-wallet.py holds the reference and says why.
       - name: the donation address is the same everywhere

@@ -25,7 +25,9 @@ New entries go in this table, one row each, in the folder layout below.
 1. Copy [`_template/`](_template/) to a folder named after what it does, in
    lower case with hyphens: `examples/automations/warm-up-news-sites/`.
 2. Fill in `automation.json` and `README.md`, and put the code beside them.
-3. Add a row to the table above and open a pull request.
+3. Check it: `python3 examples/automations/check.py examples/automations/<your-folder>/`.
+   CI runs the same check.
+4. Add a row to the table above and open a pull request.
 
 `automation.json`:
 
@@ -38,12 +40,16 @@ New entries go in this table, one row each, in the folder layout below.
   "requires": ["python>=3.9", "playwright"],
   "entry": "warm_up.py",
   "licence": "AGPL-3.0-or-later",
-  "fury": ">=0.5.0"
+  "fury": ">=0.7.9",
+  "api": 1
 }
 ```
 
-`drives` is any of `local-api`, `mcp`, `playwright`, `puppeteer`, `selenium`.
-`fury` is the oldest release it was run against.
+`drives` is any of `local-api`, `mcp`, `cdp`, `playwright`, `puppeteer`, `selenium`.
+`fury` is the oldest Fury release the automation needs, as `>=X.Y.Z`.
+`api` is the automation API it is written for, today `1`. The full list of
+fields and what Fury does with the two version fields is in
+[docs/26](../../docs/26-creating-automations.md#the-manifest-automationjson).
 
 ## What review checks
 

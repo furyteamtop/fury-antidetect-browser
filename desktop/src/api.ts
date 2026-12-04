@@ -349,6 +349,10 @@ export interface AutomationManifest {
   entry: string;
   licence: string;
   fury: string;
+  api?: number;
+  /** Set when this build cannot run the package: `reason` names an
+   *  `auto.compat.*` key, `needs` the version the package asked for. */
+  incompatible?: { reason: "newerFury" | "newerApi" | "olderApi" | "badFury"; needs: string } | null;
   path: string;
   is_builtin: boolean;
   inputs?: AutomationInputDef[];
