@@ -75,6 +75,7 @@ export const zhTW: Record<Key, string> = {
   "app.coreWhat068": "新核心會在視窗中顯示環境名稱（視窗按鈕旁和標題中），WebGL 的回應速度也與 Chrome 一致，BrowserScan 會檢查這一點。",
   "app.coreWhat069": "新核心會向網頁回報環境所屬機器的滑鼠與觸控輸入，而不是這台電腦的，因此觸控螢幕不會再透過沒有觸控螢幕的環境暴露出來。",
   "app.coreWhat0711": "新核心恢復了翻譯功能：選單中的「翻譯」以及翻譯外語網頁的提示重新可用。",
+  "app.coreWhat081": "新核心修正了 Windows 獨立顯示卡電腦上的 canvas 雜訊：BrowserScan 不再於這些電腦上回報 Canvas Tampering。",
   "app.coreWhat054": "新核心在另外三處與 Chrome 表現一致：獲准列出本機字型的網頁只會看到環境所顯示的字型，內建 AI 顯示為可下載，WebRTC 會顯示 Chrome 常見的候選位址並使用代理的位址，而不是空白。",
   "app.coreWhat0414": "新核心中，網頁的每個框架都會回報相同的視窗尺寸，與 Chrome 一致。以往嵌入的框架會回報自身尺寸加上視窗邊框，網頁可以據此比對。",
   "app.coreWhat0412": "在 fingerprint.com 等檢測工具看來，新核心更像一般的 Chrome：文字量測不再帶有露出破綻的小數，具備 Chrome 自帶的 Google 語音，WebGL 也依照 Chrome 的順序列出擴充項目。",

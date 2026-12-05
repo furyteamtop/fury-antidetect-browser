@@ -533,7 +533,10 @@ pub fn core_outdated(exe: &std::path::Path) -> Option<String> {
 ///
 /// 0.7.11 rebuilds both: Translate is no longer switched off for want of a
 /// Google API key (0906).
-pub const CORE_BUILD: &str = "0.7.11";
+///
+/// 0.8.1 rebuilds both: canvas noise stays off values a GPU readback rounds
+/// the other way, which BrowserScan saw on Windows with a graphics card (0030).
+pub const CORE_BUILD: &str = "0.8.1";
 
 /// `0.2.10` as (0, 2, 10); None for anything else.
 pub fn parse_release(s: &str) -> Option<(u32, u32, u32)> {
@@ -590,12 +593,12 @@ pub fn core_stale(exe: &std::path::Path) -> Option<Option<String>> {
 #[cfg(target_os = "macos")]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = Some((
     "../Frameworks/Fury Framework.framework/Versions/Current/Fury Framework",
-    "33bde49ea635762709a291ebdef1fd8c56eeab42e459eefe4b271cd18f6907ef",
+    "50346f522f1873059012688f535874a6040d664a8d30f6eba43c063a1c50ceb1",
 ));
 #[cfg(windows)]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = Some((
     "chrome.dll",
-    "15874aacf525ce4ca986e9a41184cce2d56a8e09a0975b0437124915c57d6afb",
+    "eb72b0b34dbbf0dea82a2a2ca545791607827eb28017981c01de33745658b916",
 ));
 #[cfg(not(any(target_os = "macos", windows)))]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = None;
