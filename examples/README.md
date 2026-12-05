@@ -30,7 +30,7 @@ comparison is constant-time, because an attacker controls one side of it.
 
 ## The surface
 
-Eleven endpoints. Each one is a method the desktop shell calls, or the few of
+Thirteen endpoints. Each one is a method the desktop shell calls, or the few of
 them the window (or the MCP server) calls in a row for the same job, so the HTTP
 surface cannot drift away from what the application does and be separately
 wrong.
@@ -46,6 +46,8 @@ wrong.
 | `POST` | `/v1/profiles`        | create one or a batch, see below |
 | `POST` | `/v1/profiles/update` | `{"id": "...", "name"?, "tags"?, "stage"?, "notes"?, "start_urls"?, "proxy"? or "proxy_line"?}`; only what is given changes |
 | `POST` | `/v1/profiles/trash`  | `{"id": "..."}`: into Fury's Trash, restorable from there |
+| `GET`  | `/v1/trash`           | what is in the Trash |
+| `POST` | `/v1/profiles/purge`  | `{"id": "..."}`: gone for good, browser data included; only a profile already in the Trash, and not while it is open |
 | `POST` | `/v1/profiles/extensions` | `{"ids": [...], "path": "..."}` or `"store_id"`, or `"extensions": [...]` |
 | `GET`  | `/v1/templates`       | the batch templates saved in the window |
 

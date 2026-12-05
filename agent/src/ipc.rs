@@ -712,6 +712,17 @@ impl Agent {
         Ok(self.store.profile(id).await?.is_some())
     }
 
+    /// A profile of this machine that is in the Trash (the Local API's purge
+    /// takes nothing else).
+    pub async fn has_trashed_profile(&self, id: &str) -> anyhow::Result<bool> {
+        self.store.deleted_profile_exists(id).await
+    }
+
+    /// Whether this machine has the profile's browser open.
+    pub async fn is_running(&self, id: &str) -> bool {
+        self.running.lock().await.contains_key(id)
+    }
+
     /// The same dispatch the socket uses, for the local HTTP API.
     ///
     /// Deliberately the same and not a parallel surface: two implementations of
@@ -2784,6 +2795,10 @@ impl Agent {
             }
             "profiles.purge" => {
                 let id = str_param(&params, "id")?;
+                // Chromium holds the directory while it runs; see profiles.trim.
+                if self.running.lock().await.contains_key(&id) {
+                    anyhow::bail!("the profile is open; close it first");
+                }
                 self.store.purge_profile(&id, &paths::profile_dir(&id)).await?;
                 Ok(json!({}))
             }

@@ -116,6 +116,14 @@ class Fury:
     def trash(self, profile_id: str):
         return self._call("POST", "/profiles/trash", {"id": profile_id})
 
+    def trashed(self):
+        return self._call("GET", "/trash")
+
+    def purge(self, profile_id: str):
+        """Gone for good, browser data included. Only a profile already in the
+        Trash: trash() first."""
+        return self._call("POST", "/profiles/purge", {"id": profile_id})
+
     def add_extension(self, profile_ids: list[str], path: str | None = None, store_id: str | None = None):
         """A folder, .crx or .zip on this machine, or a Web Store id."""
         body = {"ids": profile_ids, **({"path": path} if path else {}), **({"store_id": store_id} if store_id else {})}

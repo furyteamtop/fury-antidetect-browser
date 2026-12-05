@@ -351,6 +351,13 @@ async fn handle(
         ("POST", "/v1/profiles") => Some(("api.create", params)),
         ("POST", "/v1/profiles/update") => Some(("api.update", params)),
         ("POST", "/v1/profiles/trash") => Some(("api.trash", params)),
+        // Gone for good, from the Trash only (tester, 04.12.2026: "is
+        // deleting a profile over the API in this update?"). Two steps on
+        // purpose: a script with a wrong id moves a live profile to the Trash,
+        // where the person can still get it back, and never straight to
+        // nothing.
+        ("GET", "/v1/trash") => Some(("profiles.trash", params)),
+        ("POST", "/v1/profiles/purge") => Some(("api.purge", params)),
         ("POST", "/v1/profiles/extensions") => Some(("api.extensions", params)),
         ("GET", "/v1/templates") => Some(("templates.list", params)),
         _ => None,
@@ -415,6 +422,20 @@ async fn call(
             let id = local_id(agent, &params).await?;
             Box::pin(agent.dispatch_public("profiles.delete", serde_json::json!({ "id": id }))).await?;
             return Ok(serde_json::json!({ "trashed": id }));
+        }
+        "api.purge" => {
+            let id = text_of(&params, "id").ok_or_else(|| anyhow::anyhow!("id is required"))?.to_string();
+            if agent.has_local_profile(&id).await? {
+                anyhow::bail!("{id} is not in the Trash; POST /v1/profiles/trash first");
+            }
+            if !agent.has_trashed_profile(&id).await? {
+                anyhow::bail!("{id} is not in this machine's Trash (GET /v1/trash lists it)");
+            }
+            if agent.is_running(&id).await {
+                anyhow::bail!("the profile is open; close it first");
+            }
+            Box::pin(agent.dispatch_public("profiles.purge", serde_json::json!({ "id": id }))).await?;
+            return Ok(serde_json::json!({ "purged": id }));
         }
         "api.extensions" => return Box::pin(extensions(agent, &params)).await,
         _ => return Box::pin(agent.dispatch_public(method, params)).await,
@@ -928,8 +949,21 @@ mod tests {
         let r = super::call(&agent, "api.extensions", json!({ "ids": [solo, "nope"], "extensions": [{ "stash": ext_id }] })).await.unwrap();
         assert_eq!(r["results"][0]["installed"], json!([solo]), "{r}");
         assert_eq!(r["skipped"][0]["reason"], "not_here");
+        let err = super::call(&agent, "api.purge", json!({ "id": solo })).await.unwrap_err();
+        assert!(format!("{err:#}").contains("not in the Trash"), "{err:#}");
+        assert!(agent.has_local_profile(&solo).await.unwrap(), "a live profile survives a purge");
         super::call(&agent, "api.trash", json!({ "id": solo })).await.unwrap();
         assert!(!agent.has_local_profile(&solo).await.unwrap(), "in the Trash");
+        let trash = super::call(&agent, "profiles.trash", json!({})).await.unwrap();
+        assert!(trash.as_array().unwrap().iter().any(|p| p["id"] == json!(solo)), "{trash}");
+        let dir = crate::paths::profile_dir(&solo);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Cookies"), b"x").unwrap();
+        let r = super::call(&agent, "api.purge", json!({ "id": solo })).await.unwrap();
+        assert_eq!(r["purged"], json!(solo));
+        assert!(!agent.has_trashed_profile(&solo).await.unwrap() && !dir.exists(), "gone, data and all");
+        let err = super::call(&agent, "api.purge", json!({ "id": solo })).await.unwrap_err();
+        assert!(format!("{err:#}").contains("not in this machine's Trash"), "{err:#}");
 
         // The same over the socket a script uses: the routes are wired, and a
         // page is still refused.
@@ -958,6 +992,10 @@ mod tests {
         assert!(r.starts_with("HTTP/1.1 200") && r.contains("Shops"), "{r}");
         let r = http("POST", "/v1/profiles/update", json!({ "id": "nope" }).to_string(), false).await;
         assert!(r.starts_with("HTTP/1.1 400") && r.contains("not a profile on this machine"), "{r}");
+        let r = http("GET", "/v1/trash", String::new(), false).await;
+        assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"data\""), "{r}");
+        let r = http("POST", "/v1/profiles/purge", json!({ "id": "nope" }).to_string(), false).await;
+        assert!(r.starts_with("HTTP/1.1 400") && r.contains("Trash"), "{r}");
         let r = http("POST", "/v1/profiles", "{}".into(), true).await;
         assert!(r.starts_with("HTTP/1.1 403"), "{r}");
         server.abort();

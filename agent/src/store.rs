@@ -1054,7 +1054,16 @@ impl Store {
     /// "empty the trash" means. Deleted first — a failure there must not leave
     /// a row pointing at nothing, but an orphaned directory with no row is
     /// worse still.
+    ///
+    /// Refused for a profile that is not in the trash, BEFORE the directory is
+    /// touched. Until 05.12.2026 the directory went first and only the DELETE
+    /// was limited to trashed rows, so a stray purge of a live id kept its row
+    /// and wiped its cookies. The window only purged from the Trash; the Local
+    /// API (`POST /v1/profiles/purge`) takes any id a script sends.
     pub async fn purge_profile(&self, id: &str, dir: &Path) -> anyhow::Result<()> {
+        if self.profile(id).await?.is_some() {
+            anyhow::bail!("{id} is not in the Trash; move it there first");
+        }
         if dir.exists() {
             std::fs::remove_dir_all(dir)?;
         }
@@ -1718,11 +1727,16 @@ mod tests {
         let project = s.default_project().await.unwrap();
         let id = s.upsert_profile(&blank(&project, "live")).await.unwrap();
         let dir = std::env::temp_dir().join(format!("fury-nopurge-{id}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Cookies"), b"logins").unwrap();
 
-        s.purge_profile(&id, &dir).await.unwrap();
-        // Still there: purge only ever touches rows a delete already hid, so a
-        // stray call cannot destroy something in use.
+        let err = s.purge_profile(&id, &dir).await.unwrap_err();
+        assert!(format!("{err:#}").contains("not in the Trash"), "{err:#}");
+        // Still there, row AND browser data: a stray call cannot destroy
+        // something in use. The data is the part that used to go.
         assert!(s.profile(&id).await.unwrap().is_some());
+        assert!(dir.join("Cookies").exists(), "a live profile's data was wiped");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
