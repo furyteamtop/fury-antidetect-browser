@@ -3950,7 +3950,7 @@ fn load_local_lists() -> crate::blocklist::Blocklist {
 /// exit, or none, leaves the profile gathering no candidates, as before 0071.
 /// The name is new on every launch and the same for every frame of one, which
 /// is how a stock Chrome's mDNS responder behaves.
-fn add_webrtc_exit(config: &mut serde_json::Value, exit_ip: Option<&str>) {
+pub(crate) fn add_webrtc_exit(config: &mut serde_json::Value, exit_ip: Option<&str>) {
     let Some(ip) = exit_ip.filter(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok()) else {
         return;
     };

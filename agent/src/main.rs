@@ -200,8 +200,13 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
             .cloned()
     };
 
-    let mut persona: fury_shared::persona::Persona =
-        serde_json::from_str(&std::fs::read_to_string(persona_path)?)?;
+    // A file, or the id of a persona the app knows (the catalogue's or
+    // FURY_PERSONAS'), so a checker run can use the same persona a profile does.
+    let mut persona: fury_shared::persona::Persona = if std::path::Path::new(persona_path).exists() {
+        serde_json::from_str(&std::fs::read_to_string(persona_path)?)?
+    } else {
+        crate::personas::load(persona_path)?
+    };
     // As a profile launched from the app would, unless --keep-chip says to
     // measure the persona's own chip and cores (issue #56).
     if !args.iter().any(|a| a == "--keep-chip") {
@@ -291,6 +296,24 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
         ..Default::default()
     }
     .apply_config(&mut config);
+    // The exit the launch path in ipc.rs resolves and this one does not: with
+    // --exit-ip the page's WebRTC gathers what the app's profile gathers (an
+    // mDNS host and a srflx with that address, patch 0071) instead of
+    // nothing, which checkers read as "WebRTC disabled" and which no user
+    // sees. tools/detect-suite/checkers passes the exit it measured.
+    if let Some(ip) = opt("--exit-ip") {
+        ipc::add_webrtc_exit(&mut config, Some(&ip));
+    }
+    // For bisecting a checker's verdict from a terminal: a JSON merge patch
+    // over the derived config (RFC 7386; null removes a key, and the launch
+    // check then refuses any key the core needs). Only this CLI reads it, so
+    // no profile of the app's can be launched through it.
+    if let Ok(patch) = std::env::var("FURY_TMP_CONFIG_PATCH") {
+        let patch: serde_json::Value =
+            serde_json::from_str(&patch).map_err(|e| anyhow::anyhow!("FURY_TMP_CONFIG_PATCH is not JSON: {e}"))?;
+        merge_patch(&mut config, &patch);
+        eprintln!("FURY_TMP_CONFIG_PATCH applied: {patch}");
+    }
 
     // The installed core is the last resort and it was missing entirely: this
     // took --core or FURY_CORE and nothing else, so on a machine where
@@ -313,6 +336,18 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
                  or pass --core, or set FURY_CORE"
             )
         })?;
+    // The CDM beside the core, as the agent stages it at startup (ipc.rs):
+    // without it a fresh profile answers requestMediaKeySystemAccess with
+    // NotSupportedError until the component updater fetches one, minutes in,
+    // where Google Chrome answers at once. macOS stages per profile in
+    // launcher::spawn. Best effort, as there.
+    if !cfg!(target_os = "macos") {
+        if let Some(dest) = crate::widevine::destination_for(&core) {
+            if let Err(e) = crate::widevine::stage(&dest) {
+                tracing::warn!(error = %e, "no Widevine CDM staged for this launch");
+            }
+        }
+    }
 
     // The directory is named after a digest of the persona and seed, not after
     // the persona itself, and that is not tidiness.
@@ -1177,5 +1212,24 @@ mod core_build_tests {
         assert!(!super::engine_matches(&f, abc));
         assert!(!super::engine_matches(&dir.join("missing"), abc));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// RFC 7386 JSON merge patch, for FURY_TMP_CONFIG_PATCH.
+fn merge_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
+    let Some(fields) = patch.as_object() else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = serde_json::json!({});
+    }
+    let map = target.as_object_mut().expect("made an object above");
+    for (k, v) in fields {
+        if v.is_null() {
+            map.remove(k);
+        } else {
+            merge_patch(map.entry(k.clone()).or_insert(serde_json::Value::Null), v);
+        }
     }
 }
