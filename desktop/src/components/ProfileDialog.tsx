@@ -1267,7 +1267,11 @@ export function ProfileDialog({
               <dl className="kv" style={{ marginBottom: "var(--s-2)" }}>
                 <dt>{t("pd.ovMachine")}</dt>
                 <dd className="small">
-                  {chosenPersona.os} · {chosenPersona.screen} · {chosenPersona.gpu}
+                  {/* The card a site sees: a GPU picked in machine settings
+                      replaces the persona's, and naming the persona's here
+                      read as the choice not taking (tester, 05.12.2026). */}
+                  {chosenPersona.os} · {chosenPersona.screen} ·{" "}
+                  {overrides.gpu && preview ? preview.gpu_renderer : chosenPersona.gpu}
                   <div className="muted mono small">{chosenPersona.id}</div>
                 </dd>
               </dl>
