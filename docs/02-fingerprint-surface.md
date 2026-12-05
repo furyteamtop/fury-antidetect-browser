@@ -228,6 +228,13 @@ Features можно только **сужать**. Убрать честно: `r
 `requestAdapter()` → `adapter.info` (`vendor`, `architecture`, `device`, `description`),
 `adapter.limits` (~30 числовых лимитов), `adapter.features` (Set).
 
+`architecture` Chrome берёт не у драйвера, а из таблицы Dawn (`third_party/dawn/src/dawn/gpu_info.json`)
+по PCI vendor и device id, в виде `js_enum_case`: "Lovelace" → `lovelace`, "Gen 12 LP" →
+`gen-12lp`. Другое имя не отдаёт ни один Chrome, и чекеры это знают: `ada` у RTX 4060 давал
+fingerprint-scan.com +48 к Network (05.12.2026). Агент выводит имя из device id в строке
+WebGL renderer (`shared-rs/src/dawn_gpu.rs`, копия таблицы в `shared-rs/src/dawn_gpu_info.json`); при каждом
+rebase копию обновить, тест сверяет её с `core/src`.
+
 **Это самый недоработанный вектор в коммерческих антидетектах на сегодня.** Многие подделывают
 WebGL, но оставляют WebGPU нетронутым — и лимиты выдают реальную GPU. Здесь ваша точка
 дифференциации. Лимиты и features должны выводиться из той же записи GPU в базе персон,
@@ -536,7 +543,7 @@ iframe (`same-origin`, `about:blank`, `srcdoc`), `crossContext.disagreementCount
     "webgl_vendor": "Google Inc. (NVIDIA)",
     "webgl_renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)",
     "webgl_params": { "MAX_TEXTURE_SIZE": 16384, "...": "..." },
-    "webgpu": { "vendor": "nvidia", "architecture": "ada", "limits": { "...": "..." } }
+    "webgpu": { "vendor": "nvidia", "architecture": "lovelace", "limits": { "...": "..." } }
   },
   "screen": { "width": 1920, "height": 1080, "avail_height": 1032, "dpr": 1.0 },
   "chrome_delta": { "outer_minus_inner_height": 139, "scrollbar_width": 15 },

@@ -775,9 +775,15 @@ impl Persona {
         }
 
         if let Some(webgpu) = &self.gpu.webgpu {
+            // Chrome takes the architecture from Dawn's table, not from the
+            // driver, so it is what that table says for the renderer's device.
+            // Profiles made before 0.8.4 hold "ada" for an RTX 40, which no
+            // Chrome sends (dawn_gpu.rs); this corrects them at launch.
+            let architecture = crate::dawn_gpu::architecture_for_renderer(&self.gpu.webgl_renderer)
+                .unwrap_or(&webgpu.architecture);
             config["gpu"]["webgpu"] = serde_json::json!({
                 "vendor": webgpu.vendor,
-                "architecture": webgpu.architecture,
+                "architecture": architecture,
                 "device": webgpu.device,
                 "description": webgpu.description,
                 "limits": webgpu.limits,
@@ -1294,6 +1300,22 @@ mod tests {
         }
         crate::fingerprint::check_core_config(&c)
             .unwrap_or_else(|missing| panic!("{}", missing.join("\n")));
+    }
+
+    /// A profile made before 0.8.4 holds "ada" for an RTX 4060; Chrome says
+    /// "lovelace", and "ada" was what fingerprint-scan.com scored (+48).
+    #[test]
+    fn the_webgpu_architecture_is_the_one_chrome_reports() {
+        let mut p = load("windows-11-rtx4060-1920x1080");
+        p.gpu.webgpu.as_mut().unwrap().architecture = "ada".into();
+        let c = p.derive_core_config(1, &ctx());
+        assert_eq!(c["gpu"]["webgpu"]["architecture"], "lovelace");
+
+        // A device Dawn has no entry for keeps what the capture said.
+        p.gpu.webgl_renderer =
+            "ANGLE (NVIDIA, NVIDIA Future GPU (0x0000FF00) Direct3D11 vs_5_0 ps_5_0, D3D11)".into();
+        let c = p.derive_core_config(1, &ctx());
+        assert_eq!(c["gpu"]["webgpu"]["architecture"], "ada");
     }
 
     #[test]

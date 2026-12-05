@@ -152,6 +152,22 @@ pub fn load(id: &str) -> anyhow::Result<Persona> {
 mod tests {
     use super::*;
 
+    /// Chrome names the WebGPU architecture from Dawn's table (dawn_gpu.rs);
+    /// the config corrects a wrong one at launch, but the catalogue itself
+    /// should not carry one. "ada" for the RTX 40 series did, until 05.12.2026.
+    #[test]
+    fn every_built_in_webgpu_architecture_is_dawns() {
+        for p in all() {
+            let (Some(webgpu), Some(want)) = (
+                p.gpu.webgpu.as_ref(),
+                fury_shared::dawn_gpu::architecture_for_renderer(&p.gpu.webgl_renderer),
+            ) else {
+                continue;
+            };
+            assert_eq!(webgpu.architecture, want, "persona {}", p.id);
+        }
+    }
+
     #[test]
     fn every_built_in_persona_is_consistent() {
         let all = all();

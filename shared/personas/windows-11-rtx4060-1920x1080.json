@@ -148,7 +148,7 @@
     ],
     "webgpu": {
       "vendor": "nvidia",
-      "architecture": "ada",
+      "architecture": "lovelace",
       "device": "",
       "description": "",
       "limits": {

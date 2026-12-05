@@ -12,6 +12,7 @@ pub mod capture;
 pub mod domains;
 pub mod extensions;
 pub mod catalogue;
+pub mod dawn_gpu;
 pub mod fingerprint;
 pub mod fonts;
 pub mod keys;
