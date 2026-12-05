@@ -127,6 +127,26 @@ pub const MONITOR_KEYS: &[&str] =
 /// Marks a config whose screen is the monitor's on purpose; see `MONITOR_KEYS`.
 pub const REAL_SCREEN_MARKER: &str = "size";
 
+/// The window chrome (outer minus inner size) a persona carries, which patch
+/// 0020 adds to the page's viewport in place of the real window's.
+pub const WINDOW_CHROME_KEYS: &[&str] = &["chromeWidthDelta", "chromeHeightDelta"];
+
+/// Marks a config whose window is the real one on purpose; see `WINDOW_CHROME_KEYS`.
+pub const REAL_WINDOW_MARKER: &str = "window";
+
+/// Whether the real window frame is the one to report: a Windows persona on
+/// Windows. Read from the config's navigator.platform, which is what the page
+/// compares the frame with.
+///
+/// Windows only, because only there was it measured (build box, 05.12.2026:
+/// Fury's own frame 16x95 beside Google Chrome's 16x95). On macOS patch
+/// 0020's history has our build's frame at 143 px against Chrome's 87, and a
+/// Mac persona's 0x87 is what Chrome reports for any Mac window short of full
+/// screen, so the persona's stays there until a Mac is measured.
+pub fn host_draws_persona_window(config: &serde_json::Value) -> bool {
+    cfg!(target_os = "windows") && config["navigator"]["platform"].as_str() == Some("Win32")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ScreenOverride {
     pub width: u32,
@@ -279,6 +299,26 @@ impl MachineOverrides {
             }
         }
         let handset = config.get("mobile").is_some_and(|m| !m.is_null());
+        // The window frame: the real one wherever this machine draws the
+        // persona's OS. A persona's deltas are one window's, captured
+        // maximized (Windows: 0 wide, 139 high), and patch 0020 added them to
+        // every window: on the build box, 05.12.2026, a 988x653 viewport in a
+        // window that was not maximized read outer 988x792 on a 768-high
+        // screen, a frameless window taller than the monitor, where Google
+        // Chrome 158 beside it read 1004x748 (16 and 95). fingerprint-scan.com
+        // scored that in its "browser" bot category. The real frame is right
+        // in every state (maximized, restored, full screen, bookmarks bar),
+        // which no constant is. Across OSes the persona's deltas stay: a Mac
+        // cannot draw a Windows frame. See host_draws_persona_window for why
+        // a Mac keeps its persona's too.
+        if !handset && host_draws_persona_window(config) {
+            if let Some(screen) = config.get_mut("screen").and_then(|s| s.as_object_mut()) {
+                for key in WINDOW_CHROME_KEYS {
+                    screen.remove(*key);
+                }
+                screen.insert(REAL_WINDOW_MARKER.into(), serde_json::json!("real"));
+            }
+        }
         if self.screen.is_none() && !handset {
             if let Some(screen) = config.get_mut("screen").and_then(|s| s.as_object_mut()) {
                 for key in MONITOR_KEYS {
@@ -616,7 +656,15 @@ mod tests {
         assert_eq!(c["screen"]["size"], "real");
         // The OS's part of the screen stays.
         assert_eq!(c["screen"]["colorDepth"], win.screen.color_depth);
-        assert!(c["screen"].get("chromeHeightDelta").is_some());
+        // The frame is the real one only where this machine draws a Windows
+        // frame; elsewhere the persona's deltas are all there is.
+        if cfg!(target_os = "windows") {
+            assert!(c["screen"].get("chromeHeightDelta").is_none());
+            assert_eq!(c["screen"]["window"], "real");
+        } else {
+            assert!(c["screen"].get("chromeHeightDelta").is_some());
+            assert!(c["screen"].get("window").is_none());
+        }
         crate::fingerprint::check_core_config(&c).unwrap_or_else(|m| panic!("{}", m.join("\n")));
 
         let pin = MachineOverrides {

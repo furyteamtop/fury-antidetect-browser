@@ -662,6 +662,7 @@ pub fn check_core_config(config: &serde_json::Value) -> Result<(), Vec<String>> 
     // the monitor itself (overrides::MachineOverrides::apply_config).
     let real_rects = lookup(config, "noise.clientRects").and_then(|v| v.as_str()) == Some("real");
     let real_screen = lookup(config, "screen.size").and_then(|v| v.as_str()) == Some("real");
+    let real_window = lookup(config, "screen.window").and_then(|v| v.as_str()) == Some("real");
 
     let missing: Vec<String> = CORE_CONFIG_KEYS
         .iter()
@@ -670,6 +671,10 @@ pub fn check_core_config(config: &serde_json::Value) -> Result<(), Vec<String>> 
         .filter(|path| !(real_rects && **path == "noise.clientRectsSeed"))
         .filter(|path| {
             !(real_screen && crate::overrides::MONITOR_KEYS.iter().any(|k| path.strip_prefix("screen.") == Some(*k)))
+        })
+        .filter(|path| {
+            !(real_window
+                && crate::overrides::WINDOW_CHROME_KEYS.iter().any(|k| path.strip_prefix("screen.") == Some(*k)))
         })
         .filter(|path| match path.strip_suffix('.') {
             // A prefix the core completes at runtime: what must be there is an
