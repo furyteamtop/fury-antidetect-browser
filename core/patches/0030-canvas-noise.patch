@@ -366,10 +366,10 @@ index 620f58d3a3..f5a58c8495 100644
      WillDraw(gfx::SkIRectToRect(clip_bounds), draw_type);
 diff --git a/third_party/blink/renderer/platform/graphics/fury_flat.h b/third_party/blink/renderer/platform/graphics/fury_flat.h
 new file mode 100644
-index 0000000000..9ef9fde28f
+index 0000000000..4d0ade7fce
 --- /dev/null
 +++ b/third_party/blink/renderer/platform/graphics/fury_flat.h
-@@ -0,0 +1,299 @@
+@@ -0,0 +1,315 @@
 +// Copyright 2026 The Fury Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -457,8 +457,24 @@ index 0000000000..9ef9fde28f
 +// that one differently. Unchecked, 20 such pixels of a line of text read back
 +// changed from their own PNG, which real Chrome never does and BrowserScan
 +// tests (issue 46, measured on core 158, 26.11.2026).
++//
++// NEAR the middle is not safe either. On Windows with a GPU (D3D11, NVIDIA,
++// a tester's machine, 05.12.2026) the first getImageData of a canvas
++// unpremultiplies on the GPU about 0.03% low: 102.53 came back 102, 207.56
++// came back 207, where the CPU and our Unpremul say 103 and 208. Chrome's own
++// pixels go through that read on both sides of a comparison and agree; a
++// noised one we wrote as 208 was read back from its PNG as 207, and
++// BrowserScan said "Canvas Tampering". So a channel is noised only when its
++// exact value is clear of the middle by 0.4% of a level plus 0.1% of the
++// value (0.26 at 255), over three times the error measured there. Metal and
++// the software path round exactly and lose only noise to this.
++inline bool ClearOfTheMiddle(int c, int a) {
++  const int r = c * 255 % a;
++  const int off = 2 * r - a;  // 2a times the distance from .5, signed
++  return (off < 0 ? -off : off) * 1000 > 8 * a + 510 * c;
++}
 +inline bool RoundTrips(int c, int a) {
-+  return (c * 255 % a) * 2 != a && Premul(Unpremul(c, a), a) == c;
++  return ClearOfTheMiddle(c, a) && Premul(Unpremul(c, a), a) == c;
 +}
 +
 +// `original` and `noised` are the same premultiplied 4-byte pixels covering

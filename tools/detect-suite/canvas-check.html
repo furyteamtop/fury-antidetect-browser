@@ -1,0 +1,167 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fury canvas check</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; max-width: 900px; }
+  pre { background: #f4f4f4; padding: 12px; white-space: pre-wrap; }
+  .bad { color: #b00; font-weight: 600; } .ok { color: #070; }
+  button { font-size: 14px; padding: 6px 14px; }
+</style>
+<h2>Canvas self-consistency</h2>
+<p>The checks BrowserScan's "Canvas Tampering" is built from, run on this
+machine: the same drawing read back several ways must agree. Real Chrome passes
+all of them. Open this file in the profile and in ordinary Chrome on the same
+computer, press Copy in each, send both texts: what matters is where the two
+disagree.
+(Fury, tools/detect-suite; the same scenes as core/verify/verify-0030.py.)</p>
+<p><button id="copy" disabled>Copy</button></p>
+<div id="sum">Running...</div>
+<pre id="out"></pre>
+<script>
+const W = 120, H = 60;
+const scenes = {
+  text: (x) => {
+    x.fillStyle = '#f60'; x.fillRect(50, 1, 31, 20);
+    x.fillStyle = '#069'; x.font = '11pt serif'; x.fillText('Cwm fjord', 2, 15);
+    x.fillStyle = 'rgba(102, 204, 0, 0.2)'; x.font = '18pt sans-serif'; x.fillText('Cwm', 4, 45);
+  },
+  veil: (x) => {
+    x.fillStyle = 'rgba(102,102,102,0.4)'; x.fillRect(0, 0, W, H);
+    x.font = '18px serif'; x.fillText('H', 40, 30);
+  },
+  opaque: (x) => {
+    x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#069'; x.font = '16px sans-serif'; x.fillText('Cwm fjordbank', 4, 30);
+  },
+};
+
+// PNG -> RGBA bytes, decoded here rather than through a canvas, so the
+// comparison does not pass through the readback it is checking.
+async function decodePng(dataUrl) {
+  const raw = Uint8Array.from(atob(dataUrl.split(',')[1]), c => c.charCodeAt(0));
+  const dv = new DataView(raw.buffer);
+  let pos = 8, w = 0, h = 0; const idat = [];
+  while (pos < raw.length) {
+    const len = dv.getUint32(pos), kind = String.fromCharCode(...raw.slice(pos + 4, pos + 8));
+    const body = raw.slice(pos + 8, pos + 8 + len);
+    if (kind === 'IHDR') {
+      w = dv.getUint32(pos + 8); h = dv.getUint32(pos + 12);
+      if (body[8] !== 8 || body[9] !== 6 || body[12] !== 0) throw new Error('not 8-bit RGBA');
+    } else if (kind === 'IDAT') idat.push(body);
+    else if (kind === 'IEND') break;
+    pos += 12 + len;
+  }
+  const src = new Uint8Array(await new Response(new Blob(idat).stream()
+    .pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  const stride = w * 4, out = new Uint8Array(stride * h);
+  let prev = new Uint8Array(stride);
+  for (let y = 0; y < h; y++) {
+    const f = src[y * (stride + 1)];
+    const line = src.slice(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let i = 0; i < stride; i++) {
+      const a = i >= 4 ? line[i - 4] : 0, b = prev[i], c = i >= 4 ? prev[i - 4] : 0;
+      let v = line[i];
+      if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1;
+      else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+        v += (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c); }
+      line[i] = v & 255;
+    }
+    out.set(line, y * stride); prev = line;
+  }
+  return out;
+}
+const blobUrl = (b) => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+const img = (u) => new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = u; });
+// Pixels that differ, and the largest difference in one channel.
+// Where two reads differ: x, y and both RGBA values, the first 40.
+function where(a, b) {
+  const out = [];
+  for (let i = 0; i < a.length && out.length < 40; i += 4)
+    if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3])
+      out.push([(i / 4) % W, Math.floor(i / 4 / W), Array.from(a.slice(i, i + 4)), Array.from(b.slice(i, i + 4))]);
+  return out;
+}
+function diff(a, b) {
+  let px = 0, max = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    let d = 0; for (let k = 0; k < 4; k++) d = Math.max(d, Math.abs(a[i + k] - b[i + k]));
+    if (d) { px++; max = Math.max(max, d); }
+  }
+  return px ? `${px} px (max ${max})` : 0;
+}
+async function hash(bytes) {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(d.slice(0, 4), v => v.toString(16).padStart(2, '0')).join('');
+}
+
+(async () => {
+  const r = { ua: navigator.userAgent, when: new Date().toISOString() };
+  try {
+    const g = document.createElement('canvas').getContext('webgl');
+    const e = g && g.getExtension('WEBGL_debug_renderer_info');
+    r.gpu = e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : null;
+  } catch (e) { r.gpu = String(e); }
+  const fails = [];
+  for (const [name, draw] of Object.entries(scenes)) {
+    const s = {};
+    try {
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      document.body.appendChild(c);  // on-screen, as BrowserScan's is
+      const x = c.getContext('2d'); draw(x);
+      // The first read of a GPU canvas comes from the GPU and can be a level
+      // off from every later one, which come from memory: real Chrome does
+      // this (158, Apple M5, 05.12.2026). So first reads are compared with
+      // first reads and later ones with later ones; first vs later is shown only.
+      const first = x.getImageData(0, 0, W, H).data;
+      const direct = x.getImageData(0, 0, W, H).data;
+      const again = x.getImageData(0, 0, W, H).data;
+      const url = c.toDataURL();
+      const png = await decodePng(url);
+      const blob = await decodePng(await new Promise(res => c.toBlob(b => blobUrl(b).then(res))));
+      const c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
+      const x2 = c2.getContext('2d'); x2.drawImage(await img(url), 0, 0);
+      const backFirst = x2.getImageData(0, 0, W, H).data;
+      const back = x2.getImageData(0, 0, W, H).data;
+      const o = new OffscreenCanvas(W, H); const ox = o.getContext('2d'); draw(ox);
+      const offFirst = ox.getImageData(0, 0, W, H).data;
+      const off = ox.getImageData(0, 0, W, H).data;
+      const offBlob = await decodePng(await blobUrl(await o.convertToBlob()));
+      const part = x.getImageData(30, 10, 40, 30).data;
+      let partWrong = 0;
+      for (let y = 0; y < 30; y++) for (let i = 0; i < 160; i++)
+        if (part[y * 160 + i] !== direct[(y + 10) * W * 4 + 120 + i]) partWrong++;
+      Object.assign(s, {
+        hash: await hash(direct),
+        // The ones real Chrome keeps equal; any non-zero is a finding.
+        readTwice: diff(direct, again),
+        pngVsGetImageData: diff(png, direct),
+        drawnBackFromPng: diff(back, direct),
+        drawnBackFirstRead: diff(backFirst, first),
+        offscreenFirstRead: diff(offFirst, first),
+        toBlobVsConvertToBlob: diff(blob, offBlob),
+        regionVsWhole: partWrong,
+        // Shown, not judged: real Chrome may differ here.
+        firstReadVsLater: diff(first, direct),
+        // An OffscreenCanvas stays on the GPU after a read, the page's own
+        // canvas does not, so their later reads differ in real Chrome too.
+        offscreenVsOnscreenLater: diff(off, direct),
+        toBlobVsGetImageData: diff(blob, direct),
+        // The pixels themselves, for working out how this GPU rounds.
+        pixelsFirstVsLater: where(first, direct),
+        pixelsDrawnBackFirst: where(backFirst, first),
+      });
+      for (const k of ['readTwice', 'pngVsGetImageData', 'drawnBackFromPng', 'drawnBackFirstRead', 'offscreenFirstRead', 'toBlobVsConvertToBlob', 'regionVsWhole'])
+        if (s[k]) fails.push(`${name}.${k}`);
+      c.remove();
+    } catch (e) { s.error = String(e); fails.push(`${name}.error`); }
+    r[name] = s;
+  }
+  r.fails = fails;
+  const text = JSON.stringify(r, null, 1);
+  document.getElementById('out').textContent = text;
+  document.getElementById('sum').innerHTML = fails.length
+    ? `<span class="bad">Differs: ${fails.join(', ')}</span>` : '<span class="ok">All equal</span>';
+  const b = document.getElementById('copy'); b.disabled = false;
+  b.onclick = () => navigator.clipboard.writeText(text).then(() => b.textContent = 'Copied');
+})();
+</script>
