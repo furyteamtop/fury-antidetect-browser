@@ -45,6 +45,7 @@ import { proxyActionKey, type ProxyAction } from "./proxyAction";
  *  taskbar icon, canvas fixes and "about 150 MB" (13.10.2026). A build with
  *  no line of its own gets a plain one; the size is shown by the download. */
 const CORE_WHAT: Record<string, Key> = {
+  "0.8.3": "app.coreWhat083",
   "0.8.1": "app.coreWhat081",
   "0.7.11": "app.coreWhat0711",
   "0.6.9": "app.coreWhat069",

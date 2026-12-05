@@ -571,7 +571,10 @@ pub fn core_outdated(exe: &std::path::Path) -> Option<String> {
 ///
 /// 0.8.1 rebuilds both: canvas noise stays off values a GPU readback rounds
 /// the other way, which BrowserScan saw on Windows with a graphics card (0030).
-pub const CORE_BUILD: &str = "0.8.1";
+///
+/// 0.8.3 rebuilds both: document.lastModified follows the profile's zone
+/// instead of the machine's, which fingerprint-scan.com scored (0083).
+pub const CORE_BUILD: &str = "0.8.3";
 
 /// `0.2.10` as (0, 2, 10); None for anything else.
 pub fn parse_release(s: &str) -> Option<(u32, u32, u32)> {
@@ -628,12 +631,12 @@ pub fn core_stale(exe: &std::path::Path) -> Option<Option<String>> {
 #[cfg(target_os = "macos")]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = Some((
     "../Frameworks/Fury Framework.framework/Versions/Current/Fury Framework",
-    "50346f522f1873059012688f535874a6040d664a8d30f6eba43c063a1c50ceb1",
+    "a3e7047419b8c2420b1c6e73d85355ffcaf6056b3733569354ef6d45fbb60da0",
 ));
 #[cfg(windows)]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = Some((
     "chrome.dll",
-    "eb72b0b34dbbf0dea82a2a2ca545791607827eb28017981c01de33745658b916",
+    "2a136ac020f778f361aa6b5e91eecf8f26284ea07a9fa7883dadb67acdca8823",
 ));
 #[cfg(not(any(target_os = "macos", windows)))]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = None;
