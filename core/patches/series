@@ -393,6 +393,19 @@
 # re-sends the identical coordinates with only the timestamp refreshed
 # (network_location_provider.cc:283-289). A stationary desktop repeats itself.
 0082-geolocation.patch
+#
+# document.lastModified is the one clock in a page 0080 did not reach: Blink
+# formats it with base::Time::LocalExplode, which asks the OS, not ICU. With the
+# profile on Asia/Tbilisi and the machine on Pacific it read 12 hours from Date,
+# and fingerprint-scan.com scores exactly that (lastModifiedTimezoneDelta -720,
+# +16 bot score) where stock Chrome reads 0. Measured 05.12.2026 on the Windows
+# box; the only other LocalExplode in the renderer is a WebNN debug dump. When
+# the profile names a zone the string is exploded from ICU's default zone, the
+# one 0080 set, so it agrees with Date in every case Date agrees with itself.
+# tools/detect-suite/checkers (sweep.py "lastModified") checks it on every run.
+# The ICU include sits outside core/'s DEPS: checkdeps is a presubmit, not a
+# build step, and 0080 uses the same header from core/timezone.
+0083-last-modified-timezone.patch
 
 # --- permissions ------------------------------------------------------------
 # Touches TWO files, and they must never be split. Overriding only the

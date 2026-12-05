@@ -1,0 +1,56 @@
+diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink/renderer/core/dom/document.cc
+index 26b38668d8..90248e50eb 100644
+--- a/third_party/blink/renderer/core/dom/document.cc
++++ b/third_party/blink/renderer/core/dom/document.cc
+@@ -49,6 +49,7 @@
+ #include "cc/animation/animation_timeline.h"
+ #include "cc/input/overscroll_behavior.h"
+ #include "cc/input/scroll_snap_data.h"
++#include "components/fury/fury_config.h"
+ #include "mojo/public/cpp/bindings/lib/wtf_hash_util.h"
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+@@ -427,6 +428,7 @@
+ #include "third_party/blink/renderer/platform/wtf/text/string_buffer.h"
+ #include "third_party/blink/renderer/platform/wtf/text/text_encoding_registry.h"
+ #include "third_party/blink/renderer/platform/wtf/text/utf16.h"
++#include "third_party/icu/source/i18n/unicode/timezone.h"
+ #include "third_party/perfetto/include/perfetto/tracing/track_event_args.h"
+ 
+ namespace blink {
+@@ -7167,7 +7169,34 @@ std::optional<base::Time> Document::lastModifiedTime() const {
+ String Document::lastModified() const {
+   base::Time time = lastModifiedTime().value_or(base::Time::Now());
+   base::Time::Exploded exploded;
+-  time.LocalExplode(&exploded);
++  // Fury (patch 0083): the profile's clock, not the OS's. LocalExplode asks
++  // the OS (SystemTimeToTzSpecificLocalTime, localtime_r), and patch 0080
++  // moves only ICU and V8, so with the profile on Asia/Tbilisi and the
++  // machine on Pacific this string came out 12 hours from Date's.
++  // fingerprint-scan.com reads exactly that ("lastModifiedTimezoneDelta",
++  // -720) and adds 16 to its bot score; stock Chrome, whose two clocks are
++  // one, reads 0. Measured on the Windows box 05.12.2026. ICU's default zone
++  // is the one 0080 set, so the offset below is the one Date uses.
++  const fury::FuryConfig* fury_config = fury::FuryConfig::Get();
++  std::optional<std::string> fury_zone =
++      fury_config ? fury_config->GetString("locale.timezone") : std::nullopt;
++  bool exploded_in_profile_zone = false;
++  if (fury_zone && !fury_zone->empty()) {
++    std::unique_ptr<icu::TimeZone> zone(icu::TimeZone::createDefault());
++    int32_t raw_offset = 0;
++    int32_t dst_offset = 0;
++    UErrorCode status = U_ZERO_ERROR;
++    zone->getOffset(time.InMillisecondsFSinceUnixEpoch(), /*local=*/false,
++                    raw_offset, dst_offset, status);
++    if (U_SUCCESS(status)) {
++      (time + base::Milliseconds(raw_offset + dst_offset))
++          .UTCExplode(&exploded);
++      exploded_in_profile_zone = true;
++    }
++  }
++  if (!exploded_in_profile_zone) {
++    time.LocalExplode(&exploded);
++  }
+   return String(base::StringPrintf(
+       "%02d/%02d/%04d %02d:%02d:%02d", exploded.month, exploded.day_of_month,
+       exploded.year, exploded.hour, exploded.minute, exploded.second));
