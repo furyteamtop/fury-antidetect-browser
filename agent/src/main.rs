@@ -574,7 +574,10 @@ pub fn core_outdated(exe: &std::path::Path) -> Option<String> {
 ///
 /// 0.8.3 rebuilds both: document.lastModified follows the profile's zone
 /// instead of the machine's, which fingerprint-scan.com scored (0083).
-pub const CORE_BUILD: &str = "0.8.3";
+///
+/// 0.8.4 rebuilds both: new profiles get Docs Offline as in Chrome, and a
+/// profile's own extensions no longer switch off its Web Store ones (0907, 0908).
+pub const CORE_BUILD: &str = "0.8.4";
 
 /// `0.2.10` as (0, 2, 10); None for anything else.
 pub fn parse_release(s: &str) -> Option<(u32, u32, u32)> {
@@ -631,12 +634,12 @@ pub fn core_stale(exe: &std::path::Path) -> Option<Option<String>> {
 #[cfg(target_os = "macos")]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = Some((
     "../Frameworks/Fury Framework.framework/Versions/Current/Fury Framework",
-    "a3e7047419b8c2420b1c6e73d85355ffcaf6056b3733569354ef6d45fbb60da0",
+    "38541c01cbc93f6481cb7952b6c026a9cb98600a7bfb5aa2e8b739ea123caedd",
 ));
 #[cfg(windows)]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = Some((
     "chrome.dll",
-    "2a136ac020f778f361aa6b5e91eecf8f26284ea07a9fa7883dadb67acdca8823",
+    "ca6f4f3cc7389e46cbde6763207295a554d36364313d9dff4fa40f2a85738d6e",
 ));
 #[cfg(not(any(target_os = "macos", windows)))]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = None;
