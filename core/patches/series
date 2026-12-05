@@ -941,3 +941,28 @@
 # to its own public key when Chromium passes none, so the gate is lifted with
 # the flag Chromium's browser tests use for the same thing.
 0906-translate-without-api-key.patch
+
+# The two extensions Google Chrome installs into a new profile by itself:
+# Google Docs Offline (preinstalled_extensions.cc, new profiles only) and
+# Chrome Web Store Payments (external_component_loader.cc, every start), both
+# from the Web Store and both behind GOOGLE_CHROME_BRANDING upstream, so a
+# Chromium-branded Fury never had them. Any page can fetch Docs Offline's
+# page_embed_script.js; fingerprint-scan.com scores a "Chrome" without it
+# (+15 to its bot score, 05.12.2026, tools/detect-suite/checkers).
+# Third file: the agent's --disable-background-networking also switched off
+# the extension downloader (IsBackgroundUpdateAllowed), so neither install
+# could have arrived and Web Store extensions never updated. With a Fury
+# config it is allowed; the requests leave through the profile's proxy like
+# everything else. Same install path, location and flags as Chrome's
+# (was_installed_by_default, from_webstore). Not for a phone persona; a
+# launch with no config is left as Chromium.
+0907-chrome-default-extensions.patch
+
+# The agent loads a profile's own extensions with --load-extension paired with
+# --disable-extensions-except (the second is what loads them even when the
+# profile has Enhanced Safe Browsing on). As upstream reads it, that switch
+# also turns off every other extension: what the user installed from the Web
+# Store in that profile, and Docs Offline from 0907. Measured 05.12.2026 on
+# Windows: a profile with one Fury extension never got Docs Offline (145 s).
+# With a Fury config only --disable-extensions disables everything.
+0908-extensions-except-keeps-the-rest.patch

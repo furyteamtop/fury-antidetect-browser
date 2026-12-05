@@ -277,13 +277,15 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
     // `--load-extension` on its own has been progressively restricted upstream
     // on the argument that a silently side-loaded extension is an attack; the
     // pairing with `--disable-extensions-except` is what current Chrome
-    // accepts. Both switches take the same list.
+    // accepts. Both switches take the same list. `--disable-extensions-except`
+    // also loads them when `--load-extension` is refused (a profile with
+    // Enhanced Safe Browsing on).
     //
-    // NOT VERIFIED against a built core. This is a claim about upstream
-    // behaviour in M150 and the only thing that settles it is running one —
-    // core/verify/ is where that belongs, and there is no verify script for
-    // extensions yet. Written down rather than assumed, because the failure
-    // mode is a browser that starts fine and loads nothing.
+    // Upstream it would also switch off every extension it does not name: the
+    // user's Web Store installs and Docs Offline (patch 0907). Patch 0908 stops
+    // that under a Fury config; core/verify/verify-0908.py checks it. Measured
+    // 05.12.2026 on the Windows core 158 before 0908: the named extension ran,
+    // Docs Offline never came.
     if !spec.extensions.is_empty() {
         let list = spec
             .extensions

@@ -1,0 +1,27 @@
+diff --git a/chrome/browser/extensions/extension_util.cc b/chrome/browser/extensions/extension_util.cc
+index 1a188fefc2..4ac846b535 100644
+--- a/chrome/browser/extensions/extension_util.cc
++++ b/chrome/browser/extensions/extension_util.cc
+@@ -24,6 +24,7 @@
+ #include "chrome/common/pref_names.h"
+ #include "chrome/common/webui_url_constants.h"
+ #include "components/crx_file/id_util.h"
++#include "components/fury/fury_config.h"
+ #include "components/pref_registry/pref_registry_syncable.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/variations/variations_associated_data.h"
+@@ -63,6 +64,14 @@ namespace extensions::util {
+ namespace {
+ 
+ bool ExtensionsDisabledViaCommandLine(const base::CommandLine& command_line) {
++  // Fury: the agent passes --disable-extensions-except with --load-extension
++  // because it is the switch that loads the profile's own extensions whatever
++  // Safe Browsing mode the profile is in. It is not asking to switch off the
++  // rest: what the user installed from the Web Store, and what Chrome installs
++  // in every profile (Docs Offline, patch 0907), stay on as in Chrome.
++  if (fury::FuryConfig::Get()) {
++    return command_line.HasSwitch(switches::kDisableExtensions);
++  }
+   return command_line.HasSwitch(switches::kDisableExtensions) ||
+          command_line.HasSwitch(switches::kDisableExtensionsExcept);
+ }

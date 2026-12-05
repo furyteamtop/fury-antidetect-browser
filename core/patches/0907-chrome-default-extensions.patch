@@ -1,0 +1,126 @@
+diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -1879,6 +1879,7 @@
+     "//chrome/browser/usb",
+     "//components/content_settings/core/browser",
+     "//components/embedder_support:user_agent",
++    "//components/fury",
+     "//components/privacy_sandbox:privacy_sandbox_prefs",
+     "//components/proxy_config",
+     "//components/safe_browsing/content/browser",
+diff --git a/chrome/browser/extensions/chrome_extensions_browser_client.cc b/chrome/browser/extensions/chrome_extensions_browser_client.cc
+--- a/chrome/browser/extensions/chrome_extensions_browser_client.cc
++++ b/chrome/browser/extensions/chrome_extensions_browser_client.cc
+@@ -107,6 +107,7 @@
+ #include "components/content_settings/core/browser/host_content_settings_map.h"
+ #include "components/content_settings/core/common/pref_names.h"
+ #include "components/embedder_support/user_agent_utils.h"
++#include "components/fury/fury_config.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/privacy_sandbox/privacy_sandbox_prefs.h"
+ #include "components/proxy_config/proxy_config_pref_names.h"
+@@ -616,6 +617,15 @@
+ }
+ 
+ bool ChromeExtensionsBrowserClient::IsBackgroundUpdateAllowed() {
++  // Fury (patch 0907): the agent passes --disable-background-networking, and
++  // upstream reads that as "no extension downloads", so the two extensions a
++  // new Chrome profile installs never arrived and Web Store extensions never
++  // updated. Chrome does both. Every request leaves through the profile's
++  // proxy (--proxy-server covers every network context), so allowing it
++  // shows the exit the profile already shows.
++  if (fury::FuryConfig::Get()) {
++    return true;
++  }
+   return !base::CommandLine::ForCurrentProcess()->HasSwitch(
+       ::switches::kDisableBackgroundNetworking);
+ }
+diff --git a/chrome/browser/extensions/external_component_loader.cc b/chrome/browser/extensions/external_component_loader.cc
+--- a/chrome/browser/extensions/external_component_loader.cc
++++ b/chrome/browser/extensions/external_component_loader.cc
+@@ -11,6 +11,7 @@
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/extensions/component_extensions_allowlist/allowlist.h"
+ #include "chrome/common/buildflags.h"
++#include "components/fury/fury_config.h"
+ #include "content/public/browser/browser_context.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/forced_extensions/install_stage_tracker.h"
+@@ -33,6 +34,18 @@
+ 
+ namespace extensions {
+ 
++namespace {
++
++// Fury (patch 0907): what Google Chrome installs into a new profile by itself,
++// Fury installs too, from the same place (the Web Store) and in the same way.
++// A launch with no Fury config is left as Chromium; a phone persona gets
++// nothing, as Chrome on Android has no extensions.
++bool FuryInstallsChromeDefaults() {
++  const fury::FuryConfig* config = fury::FuryConfig::Get();
++  return config && !config->GetBool("mobile.enabled").value_or(false);
++}
++}  // namespace
++
+ ExternalComponentLoader::ExternalComponentLoader(Profile* profile)
+     : profile_(profile) {}
+ 
+@@ -43,6 +56,11 @@
+   // Skip in-app payments app on Android. crbug.com/409396604
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING) && !BUILDFLAG(IS_ANDROID)
+   AddExternalExtension(extension_misc::kInAppPaymentsSupportAppId, prefs);
++#elif !BUILDFLAG(IS_ANDROID)
++  // Chrome Web Store Payments, the other extension a new Chrome profile has.
++  if (FuryInstallsChromeDefaults()) {
++    AddExternalExtension(extension_misc::kInAppPaymentsSupportAppId, prefs);
++  }
+ #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING) && !BUILDFLAG(IS_ANDROID)
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+diff --git a/chrome/browser/extensions/preinstalled_extensions.cc b/chrome/browser/extensions/preinstalled_extensions.cc
+--- a/chrome/browser/extensions/preinstalled_extensions.cc
++++ b/chrome/browser/extensions/preinstalled_extensions.cc
+@@ -19,6 +19,7 @@
+ #include "chrome/common/chrome_switches.h"
+ #include "chrome/common/extensions/extension_constants.h"
+ #include "chrome/common/pref_names.h"
++#include "components/fury/fury_config.h"
+ #include "components/pref_registry/pref_registry_syncable.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/version_info/version_info.h"
+@@ -63,6 +64,15 @@
+     }
+   }
+   return true;
++}
++
++// Fury (patch 0907): what Google Chrome installs into a new profile by itself,
++// Fury installs too, from the same place (the Web Store) and in the same way.
++// A launch with no Fury config is left as Chromium; a phone persona gets
++// nothing, as Chrome on Android has no extensions.
++bool FuryInstallsChromeDefaults() {
++  const fury::FuryConfig* config = fury::FuryConfig::Get();
++  return config && !config->GetBool("mobile.enabled").value_or(false);
+ }
+ 
+ std::set<Profile*>& GetPerformNewInstallationProfiles() {
+@@ -204,10 +214,16 @@
+   // component only APIs. Must be used with ManifestLocation::kInternal to allow
+   // CWS to download certain extensions.
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+-  if (perform_new_installation_) {
++  const bool chrome_defaults = true;
++#else
++  // Docs Offline: Chrome's new profile has it within a minute, and any page
++  // can fetch its page_embed_script.js to tell; fingerprint-scan.com scores a
++  // "Chrome" without it (+15, measured 05.12.2026).
++  const bool chrome_defaults = FuryInstallsChromeDefaults();
++#endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
++  if (perform_new_installation_ && chrome_defaults) {
+     AddExtension(extension_misc::kDocsOfflineExtensionId, prefs);
+   }
+-#endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
+ 
+ #if BUILDFLAG(ENABLE_PLATFORM_APPS)
+   // First, check if this is for a migration from around 2013. Likely not.
