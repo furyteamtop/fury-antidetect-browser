@@ -1319,6 +1319,9 @@ export const api = {
     /** ipinfo.io's country when the IP database places the exit elsewhere:
      *  where the server physically is (agent/src/geodb.rs). */
     checker_country?: string | null;
+    /** ipinfo.io's zone when it keeps another clock than the database's
+     *  (geoip.rs same_clock); the profile still follows the database. */
+    checker_timezone?: string | null;
     /** Why it failed, for the interface's own sentence (ipc.rs check_failure). */
     error_code?: string | null;
     /** The checker's own words when it answered without an IP (error_code

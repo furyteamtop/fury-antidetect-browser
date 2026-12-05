@@ -73,6 +73,10 @@ pub struct Exit {
     /// elsewhere: ipinfo.io's answer, which is where the server physically
     /// is. Shown beside the country, never used for the profile.
     pub checker_country: Option<String>,
+    /// The checker's own zone when it keeps a different clock from the
+    /// database's (issue of 05.12.2026: DB-IP put a Psychz exit in Reston,
+    /// sites put it in Utah). Shown so one can be picked, never applied.
+    pub checker_timezone: Option<String>,
     /// Why the database was not used, when it was asked and failed.
     pub db_error: Option<String>,
 }
@@ -169,6 +173,13 @@ fn merge(body: &serde_json::Value, geo: Option<anyhow::Result<Geo>>, bundled: bo
             // The zone and the position follow the database together: a
             // Mexican exit with New York's clock is what this is for.
             if geo.timezone.is_some() || geo.location.is_some() {
+                if bundled {
+                    if let (Some(db), Some(checker)) = (&geo.timezone, &out.timezone) {
+                        if !same_clock(db, checker) {
+                            out.checker_timezone = Some(checker.clone());
+                        }
+                    }
+                }
                 out.timezone = geo.timezone.or(out.timezone);
                 out.location = valid(geo.location).or(out.location);
             }
@@ -177,6 +188,25 @@ fn merge(body: &serde_json::Value, geo: Option<anyhow::Result<Geo>>, bundled: bo
         None => {}
     }
     out
+}
+
+/// Two zone names that read the same on a clock all year: Detroit and New
+/// York are one answer for a site, Denver and New York are not. A name
+/// chrono-tz does not know is compared as text.
+fn same_clock(a: &str, b: &str) -> bool {
+    use chrono::{Offset, TimeZone, Utc};
+    if a == b {
+        return true;
+    }
+    let (Ok(a), Ok(b)) = (a.trim().parse::<chrono_tz::Tz>(), b.trim().parse::<chrono_tz::Tz>()) else {
+        return false;
+    };
+    let now = Utc::now();
+    // Now and half a year on, so a zone without summer time is told apart
+    // from its neighbour in either season.
+    [now, now + chrono::Duration::days(182)].iter().all(|t| {
+        a.offset_from_utc_datetime(&t.naive_utc()).fix() == b.offset_from_utc_datetime(&t.naive_utc()).fix()
+    })
 }
 
 /// Country / city / timezone / "lat,lng" for one exit IP from a local file.
@@ -340,6 +370,32 @@ mod tests {
         // Agreeing sources: nothing to point out either.
         let us = Geo { country: Some("US".into()), ..geo() };
         assert_eq!(merge(&body, Some(Ok(us)), true).checker_country, None);
+    }
+
+    /// The tester's case (05.12.2026): DB-IP puts the exit in Virginia,
+    /// ipinfo in Utah. The profile follows DB-IP and Denver is kept to be
+    /// offered; a zone on the same clock is not worth a word.
+    #[test]
+    fn a_checker_zone_on_another_clock_is_kept_to_be_shown() {
+        let body = serde_json::json!({"ip": "203.0.113.7", "country": "US", "timezone": "America/Denver"});
+        let geo = |zone: &str| Geo {
+            country: Some("US".into()),
+            timezone: Some(zone.into()),
+            location: Some("38.96,-77.34".into()),
+            ..Default::default()
+        };
+        let e = merge(&body, Some(Ok(geo("America/New_York"))), true);
+        assert_eq!(e.timezone.as_deref(), Some("America/New_York"));
+        assert_eq!(e.checker_timezone.as_deref(), Some("America/Denver"));
+        assert_eq!(e.checker_country, None);
+        // Same clock under another name.
+        let body = serde_json::json!({"ip": "203.0.113.7", "timezone": "America/Detroit"});
+        assert_eq!(merge(&body, Some(Ok(geo("America/New_York"))), true).checker_timezone, None);
+        // Arizona keeps Denver's winter clock all year: still another clock.
+        let body = serde_json::json!({"ip": "203.0.113.7", "timezone": "America/Phoenix"});
+        assert_eq!(merge(&body, Some(Ok(geo("America/Denver"))), true).checker_timezone.as_deref(), Some("America/Phoenix"));
+        // A file the operator named: nothing to point out.
+        assert_eq!(merge(&body, Some(Ok(geo("America/Denver"))), false).checker_timezone, None);
     }
 
     #[test]

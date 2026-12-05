@@ -246,6 +246,7 @@ export function ProfileDialog({
   const [pxCheck, setPxCheck] = useState<{
     ok: boolean; error?: string; ip?: string; country?: string;
     city?: string; timezone?: string; ms?: number; error_code?: string | null; error_detail?: string | null;
+    checker_timezone?: string | null;
   } | null>(null);
 
   const [name, setName] = useState(editing?.name ?? "");
@@ -467,6 +468,34 @@ export function ProfileDialog({
       </p>
     </div>
   );
+
+  // DB-IP and ipinfo.io put the exit on different clocks (05.12.2026: a
+  // Psychz address in Virginia by one, Utah by the other). Sites read either,
+  // so both are offered and one click pins the profile to it. Shown on the
+  // proxy tab, where the check runs, and under the zone field, where it lands.
+  const zoneChoice = pxCheck?.ok && pxCheck.timezone && pxCheck.checker_timezone ? (() => {
+    const db = pxCheck.timezone!;
+    const checker = pxCheck.checker_timezone!;
+    // An empty field follows the exit, which is the database's zone.
+    const current = timezone.trim() || db;
+    const pick = (source: string, zone: string) => (
+      <button
+        type="button"
+        className="linky"
+        style={{ fontSize: 12, fontWeight: current === zone ? 600 : undefined }}
+        aria-pressed={current === zone}
+        onClick={() => setTimezone(zone)}
+      >
+        {current === zone ? "✓ " : ""}{source}: {zone}
+      </button>
+    );
+    return (
+      <p className="hint">
+        {t("px.zonesDiffer", { db, checker })}{" "}
+        {pick("DB-IP", db)}{" · "}{pick("ipinfo.io", checker)}
+      </p>
+    );
+  })() : null;
 
   const pxUrl = () => proxyUrl(pxKind, pxHost, pxPort, pxUser, pxWg ? pxConf : pxMh ? (pxNode?.node ?? "") : pxPass);
 
@@ -785,7 +814,8 @@ export function ProfileDialog({
                         {/* The exit's zone is what the profile has to agree
                             with, so the check offers it rather than leaving the
                             operator to copy it across two tabs. */}
-                        {pxCheck?.ok && pxCheck.timezone && timezone && pxCheck.timezone !== timezone && (
+                        {zoneChoice}
+                        {pxCheck?.ok && pxCheck.timezone && timezone && pxCheck.timezone !== timezone && !pxCheck.checker_timezone && (
                           <p className="hint">
                             {t("px.setTimezone", { tz: pxCheck.timezone })}{" "}
                             <button
@@ -1022,6 +1052,7 @@ export function ProfileDialog({
                       suggestions={TIME_ZONES.map((z) => ({ value: z }))}
                     />
                     <p className="hint">{t("pd.timezoneHint")}</p>
+                    {zoneChoice}
                   </div>
                 </div>
                 <div className="field">

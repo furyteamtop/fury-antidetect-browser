@@ -92,7 +92,7 @@ export function ProxyForm({
   const [check, setCheck] = useState<{
     ok: boolean; error?: string; ip?: string; country?: string;
     city?: string; timezone?: string; ms?: number; suggested_kind?: string | null;
-    error_code?: string | null; error_detail?: string | null; checker_country?: string | null;
+    error_code?: string | null; error_detail?: string | null; checker_country?: string | null; checker_timezone?: string | null;
   } | null>(null);
   const [diagnosing, setDiagnosing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -197,6 +197,11 @@ export function ProxyForm({
                   {check.ok && check.checker_country && (
                     <div className="small" title={t("px.serverInWhy")}>
                       {t("px.serverIn", { country: check.checker_country })}
+                    </div>
+                  )}
+                  {check.ok && check.checker_timezone && (
+                    <div className="small" title={t("px.checkerZoneWhy")}>
+                      {t("px.checkerZone", { tz: check.checker_timezone })}
                     </div>
                   )}
                 </div>

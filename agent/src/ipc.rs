@@ -1696,6 +1696,7 @@ impl Agent {
                     // ipinfo.io's country when the database places the exit
                     // elsewhere: where the server physically stands.
                     "checker_country": exit.checker_country,
+                    "checker_timezone": exit.checker_timezone,
                     "ms": started.elapsed().as_millis() as u64,
                 }))
             }

@@ -676,6 +676,7 @@ export function App() {
             : rechecking ? null : previousExit,
           ms: result.ms,
           checkerCountry: result.checker_country,
+          checkerTimezone: result.checker_timezone,
           error: result.ok
             ? undefined
             : say({

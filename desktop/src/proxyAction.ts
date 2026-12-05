@@ -10,6 +10,7 @@ export type ProxyAction = {
   exit?: ProxyExit | null;
   ms?: number;
   checkerCountry?: string | null;
+  checkerTimezone?: string | null;
   error?: string;
   errorCode?: string | null;
   /** The displayed exit predates a completed rotation and is being replaced. */

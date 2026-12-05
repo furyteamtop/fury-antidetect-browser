@@ -235,6 +235,7 @@ export function Proxies({
                     {check?.status === "pending" && check.afterRotation && <div>{t("px.checking")}</div>}
                     {check?.status === "ok" && <div className="ok">{t("px.checkOk", { ms: check.ms ?? 0 })}</div>}
                     {check?.checkerCountry && <div title={t("px.serverInWhy")}>{t("px.serverIn", { country: check.checkerCountry })}</div>}
+                    {check?.checkerTimezone && <div title={t("px.checkerZoneWhy")}>{t("px.checkerZone", { tz: check.checkerTimezone })}</div>}
                     {check?.status === "error" && (
                       <div className="warn" title={check.error}>
                         {t(check.errorCode === "noIp" ? "px.checkNoIp" : "px.checkBad")}
