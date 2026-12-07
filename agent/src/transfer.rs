@@ -315,6 +315,56 @@ fn append_bytes<W: Write>(
     Ok(())
 }
 
+/// Where a path typed into the export or import field points.
+///
+/// The field used to be prefilled with a bare `Project.fury`, and a bare name
+/// is relative to the agent's working directory: whatever the launcher handed
+/// it, a place nobody would look for the file and, launched from Finder, `/`,
+/// where writing fails. A person who types a name means "put it somewhere I
+/// can find it", so a relative path lands in Downloads, and `~` is home.
+/// An absolute path is taken as given.
+pub fn user_file_path(raw: &str) -> anyhow::Result<PathBuf> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        anyhow::bail!("give a file name or the full path of the file");
+    }
+    resolve_in(raw, home_dir().as_deref())
+}
+
+/// The folder a bare file name goes to: Downloads if there is one, else home.
+/// What the export field shows before the name, so the person sees the whole
+/// path before anything is written.
+pub fn default_dir() -> Option<PathBuf> {
+    let home = home_dir()?;
+    let downloads = home.join("Downloads");
+    Some(if downloads.is_dir() { downloads } else { home })
+}
+
+fn resolve_in(raw: &str, home: Option<&Path>) -> anyhow::Result<PathBuf> {
+    let raw = raw.trim();
+    let tilde = raw
+        .strip_prefix("~/")
+        .or_else(|| raw.strip_prefix("~\\"))
+        .or(if raw == "~" { Some("") } else { None });
+    if let Some(rest) = tilde {
+        let home = home.ok_or_else(|| anyhow::anyhow!("cannot tell where the home folder is"))?;
+        return Ok(home.join(rest));
+    }
+    let given = Path::new(raw);
+    if given.is_absolute() {
+        return Ok(given.to_path_buf());
+    }
+    let home = home.ok_or_else(|| anyhow::anyhow!("give the full path of the file"))?;
+    let downloads = home.join("Downloads");
+    let base = if downloads.is_dir() { downloads } else { home.to_path_buf() };
+    Ok(base.join(given))
+}
+
+fn home_dir() -> Option<PathBuf> {
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
 fn now() -> String {
     time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
@@ -505,5 +555,32 @@ mod tests {
             .unwrap_err();
         // Not "wrong passphrase" — that is the error people spend an hour on.
         assert!(err.to_string().contains("not a Fury export"), "{err}");
+    }
+
+    #[test]
+    fn a_bare_name_lands_in_downloads_not_the_agents_cwd() {
+        let home = crate::tmp::TempDir::new("home");
+        // No Downloads folder: home itself.
+        assert_eq!(resolve_in("p.fury", Some(&*home)).unwrap(), home.join("p.fury"));
+        std::fs::create_dir(home.join("Downloads")).unwrap();
+        assert_eq!(
+            resolve_in("  p.fury ", Some(&*home)).unwrap(),
+            home.join("Downloads").join("p.fury")
+        );
+        assert_eq!(
+            resolve_in("sub/p.fury", Some(&*home)).unwrap(),
+            home.join("Downloads").join("sub/p.fury")
+        );
+    }
+
+    #[test]
+    fn tilde_is_home_and_absolute_is_kept() {
+        let home = crate::tmp::TempDir::new("home");
+        assert_eq!(resolve_in("~/Desktop/p.fury", Some(&*home)).unwrap(), home.join("Desktop/p.fury"));
+        assert_eq!(resolve_in("~\\p.fury", Some(&*home)).unwrap(), home.join("p.fury"));
+        let abs = home.join("elsewhere.fury");
+        let abs_s = abs.display().to_string();
+        assert_eq!(resolve_in(&abs_s, None).unwrap(), abs);
+        assert!(user_file_path("   ").is_err());
     }
 }

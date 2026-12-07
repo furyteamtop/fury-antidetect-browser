@@ -1571,6 +1571,9 @@ export const api = {
   exportProject: (id: string, path: string, passphrase: string, withData = true):
     Promise<{ path: string; bytes: number }> =>
     cmd("export_project", { id, path, passphrase, withData }),
+  /** Where a bare name in the export field lands (Downloads, else home). */
+  exportDir: (): Promise<{ dir: string | null; sep: string }> =>
+    cmd("export_dir"),
   importProject: (path: string, passphrase: string):
     Promise<{ project_id: string; profiles: number }> =>
     cmd("import_project", { path, passphrase }),

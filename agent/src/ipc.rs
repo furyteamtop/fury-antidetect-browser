@@ -2485,9 +2485,16 @@ impl Agent {
                 }))
             }
 
+            // The folder a bare file name in the export field goes to, so the
+            // field can show the whole path before anything is written.
+            "projects.export_dir" => Ok(json!({
+                "dir": crate::transfer::default_dir().map(|d| d.display().to_string()),
+                "sep": std::path::MAIN_SEPARATOR.to_string(),
+            })),
+
             "projects.export" => {
                 let id = str_param(&params, "id")?;
-                let dest = std::path::PathBuf::from(str_param(&params, "path")?);
+                let dest = crate::transfer::user_file_path(&str_param(&params, "path")?)?;
                 let passphrase = str_param(&params, "passphrase")?;
                 let with_data = params
                     .get("with_data")
@@ -2517,7 +2524,7 @@ impl Agent {
             }
 
             "projects.import" => {
-                let src = std::path::PathBuf::from(str_param(&params, "path")?);
+                let src = crate::transfer::user_file_path(&str_param(&params, "path")?)?;
                 let passphrase = str_param(&params, "passphrase")?;
                 let (project_id, count) = crate::transfer::import_project(
                     &self.store, &src, &passphrase, paths::profile_dir,

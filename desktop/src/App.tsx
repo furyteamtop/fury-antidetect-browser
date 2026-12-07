@@ -779,11 +779,16 @@ export function App() {
   // ask() dialog and the notice bar — all of which belong to this screen.
   const exportProject = async () => {
           if (!active) return;
+          // The whole path, not a bare name: a bare name used to land in the
+          // agent's working directory, where nobody would look for it. The
+          // agent still sends a bare name to Downloads if one is typed.
+          const file = `${active.name.replace(/[^\w.-]+/g, "-")}.fury`;
+          const where = await api.exportDir().catch(() => null);
           const path = await ask({
             title: t("ex.exportTitle"),
             detail: t("ex.exportDetail"),
             placeholder: t("ex.path"),
-            initial: `${active.name.replace(/[^\w.-]+/g, "-")}.fury`,
+            initial: where?.dir ? `${where.dir}${where.sep}${file}` : file,
             confirmLabel: t("nav.export"),
           });
           if (!path) return;

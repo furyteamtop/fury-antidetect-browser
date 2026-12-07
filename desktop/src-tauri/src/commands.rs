@@ -3231,6 +3231,14 @@ pub async fn export_project(
     .await?)
 }
 
+/// The folder a bare file name in the export field lands in, so the field can
+/// be prefilled with the whole path. Asked of the agent, which is the one that
+/// resolves the path when it writes.
+#[tauri::command]
+pub async fn export_dir() -> R<serde_json::Value> {
+    Ok(crate::agent::call("projects.export_dir", serde_json::json!({})).await?)
+}
+
 #[tauri::command]
 pub async fn import_project(path: String, passphrase: String) -> R<serde_json::Value> {
     Ok(crate::agent::call(

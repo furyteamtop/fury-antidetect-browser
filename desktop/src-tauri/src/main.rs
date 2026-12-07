@@ -268,6 +268,7 @@ fn main() {
             commands::vendor_profile,
             commands::delete_profile,
             commands::export_project,
+            commands::export_dir,
             commands::import_project,
             commands::trash,
             commands::restore_profile,
