@@ -322,7 +322,118 @@ mod win {
             }
         }
 
+        /// Whether `path` already carries what `apply` writes: a protected
+        /// DACL whose entries are all this user's or SYSTEM's, none inherited,
+        /// each of the two with full access to the object itself and full
+        /// access handed down to files and folders created inside it.
+        ///
+        /// Not "exactly two entries": Windows stores an OICI generic-all entry
+        /// on a directory as two, one effective here (FILE_ALL_ACCESS) and one
+        /// inherit-only (GENERIC_ALL). icacls on the box showed four entries
+        /// after `apply`, and a first version of this check that wanted two
+        /// never matched.
+        ///
+        /// Asked first because `apply` is not cheap on a directory.
+        /// SetNamedSecurityInfoW pushes the inheritable entries down to every
+        /// existing file beneath it, and the agent called it on the data
+        /// directory at every start. Measured on the Windows box 07.12.2026:
+        /// a data directory of 225 000 files took 21 s to start against well
+        /// under one second empty. A tester with 150+ profiles updated to
+        /// 0.8.5; the shell gave up after 4 s and started another agent, each
+        /// new one walking the same tree, and he found dozens of fury-agent.exe
+        /// and no profiles. Reading one descriptor touches only the directory.
+        ///
+        /// Any doubt answers false, and false only costs the walk.
+        fn already_applied(&self, path: &Path) -> bool {
+            use windows_sys::Win32::Security::Authorization::GetNamedSecurityInfoW;
+            use windows_sys::Win32::Security::{GetAce, GetSecurityDescriptorControl, ACL};
+
+            const SE_DACL_PROTECTED: u16 = 0x1000;
+            const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+            const OBJECT_INHERIT_ACE: u8 = 0x1;
+            const CONTAINER_INHERIT_ACE: u8 = 0x2;
+            const INHERIT_ONLY_ACE: u8 = 0x8;
+            const INHERITED_ACE: u8 = 0x10;
+            const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
+            const GENERIC_ALL: u32 = 0x1000_0000;
+            // S-1-5-18, LocalSystem: revision 1, one sub-authority, NT authority.
+            const SYSTEM_SID: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+
+            let wide_path = wide(&path.display().to_string());
+            let mut dacl: *mut ACL = ptr::null_mut();
+            let mut psd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+            let status = unsafe {
+                GetNamedSecurityInfoW(
+                    wide_path.as_ptr(),
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &mut dacl,
+                    ptr::null_mut(),
+                    &mut psd,
+                )
+            };
+            if status != 0 || psd.is_null() {
+                return false;
+            }
+
+            let verdict = (|| {
+                if dacl.is_null() {
+                    return false;
+                }
+                let mut control: u16 = 0;
+                let mut revision: u32 = 0;
+                if unsafe { GetSecurityDescriptorControl(psd, &mut control, &mut revision) } == 0
+                    || control & SE_DACL_PROTECTED == 0
+                {
+                    return false;
+                }
+                // [user, SYSTEM] x [here, handed down]
+                let mut seen = [[false; 2]; 2];
+                for i in 0..u32::from(unsafe { (*dacl).AceCount }) {
+                    let mut ace: *mut c_void = ptr::null_mut();
+                    if unsafe { GetAce(dacl, i, &mut ace) } == 0 || ace.is_null() {
+                        return false;
+                    }
+                    // ACCESS_ALLOWED_ACE: type, flags, size (u16), mask (u32),
+                    // then the SID.
+                    let bytes = ace as *const u8;
+                    let (kind, flags) = unsafe { (*bytes, *bytes.add(1)) };
+                    let mask = unsafe { std::ptr::read_unaligned(bytes.add(4) as *const u32) };
+                    let sid = unsafe { bytes.add(8) } as *mut c_void;
+                    if kind != ACCESS_ALLOWED_ACE_TYPE || flags & INHERITED_ACE != 0 {
+                        return false;
+                    }
+                    let who = if unsafe { EqualSid(sid, self.sid.as_ptr() as *mut c_void) } != 0 {
+                        0
+                    } else if unsafe { EqualSid(sid, SYSTEM_SID.as_ptr() as *mut c_void) } != 0 {
+                        1
+                    } else {
+                        return false;
+                    };
+                    let full = mask & FILE_ALL_ACCESS == FILE_ALL_ACCESS || mask & GENERIC_ALL != 0;
+                    if !full {
+                        continue;
+                    }
+                    if flags & INHERIT_ONLY_ACE == 0 {
+                        seen[who][0] = true;
+                    }
+                    let down = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
+                    if flags & down == down {
+                        seen[who][1] = true;
+                    }
+                }
+                seen == [[true; 2]; 2]
+            })();
+            unsafe { LocalFree(psd as HLOCAL) };
+            verdict
+        }
+
         fn apply(&self, path: &Path) -> io::Result<()> {
+            if self.already_applied(path) {
+                return Ok(());
+            }
             let psd = descriptor_from(&self.sddl_inheritable)?;
             // Pull the DACL back out of the descriptor. SetNamedSecurityInfoW
             // takes an ACL, not a descriptor, which is the one shape mismatch

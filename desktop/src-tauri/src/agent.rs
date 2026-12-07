@@ -260,7 +260,22 @@ pub async fn ensure_running() -> Result<(), AgentError> {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
-    cmd.spawn()?;
+    // One agent at a time from this shell. The wait below gives a start four
+    // seconds, and every refresh of the window calls this again; an agent that
+    // needed longer was joined by another, then another. A tester with 150+
+    // profiles found dozens of fury-agent.exe, all children of one Fury.exe,
+    // and no profiles, 07.12.2026 (the slow start was the data directory's
+    // permissions walk, see fury_platform::perms). While the last one started
+    // here is alive it is still starting: wait for it, start nothing. Checked
+    // and spawned under one lock, so two refreshes cannot both start one.
+    static STARTED: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
+    {
+        let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+        let alive = matches!(started.as_mut().map(std::process::Child::try_wait), Some(Ok(None)));
+        if !alive {
+            *started = Some(cmd.spawn()?);
+        }
+    }
 
     // The socket appears a moment after the process does. Poll rather than
     // sleep once: on a cold start the database has to be created first.
