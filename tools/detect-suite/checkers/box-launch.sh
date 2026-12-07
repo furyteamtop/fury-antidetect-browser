@@ -2,7 +2,7 @@
 # Copyright 2026 Bogdan Shapovalov and the Fury authors
 #
 # Runs ON the Windows build box (Git Bash), started through WMI by run.sh.
-# usage: box-launch.sh <name> <fury|chrome|bare> <seed> <timezone> <persona> <exit ip> [agent dir]
+# usage: box-launch.sh <name> <fury|chrome|bare>[-headless] <seed> <timezone> <persona> <exit ip> [agent dir]
 # Real Google Chrome gets a throwaway profile and no flags beyond the proxy and
 # the debug port; Fury is the packaged core in C:\fury\dist-core (never
 # core\src\out: the unpackaged build scored differently, see what-checkers-catch)
@@ -13,9 +13,12 @@ name=$1; kind=$2; seed=$3; tz=$4; persona=$5; exit_ip=$6; agent=${7:-/c/fury}
 exec >/c/fury/logs/ck-$name.log 2>&1
 taskkill //F //IM chrome.exe >/dev/null 2>&1; taskkill //F //IM fury-agent.exe >/dev/null 2>&1; sleep 2
 H=/c/fury/ck-$name; rm -rf $H; mkdir -p $H
+# chrome-headless and fury-headless: the same with --headless=new, to tell what
+# any headless Chrome shows from what only a headless Fury does.
+hl=""; case $kind in *-headless) hl=--headless=new; kind=${kind%-headless} ;; esac
 if [ "$kind" = chrome ]; then
   exec "/c/Program Files/Google/Chrome/Application/chrome.exe" --user-data-dir="C:\\fury\\ck-$name\\profile" \
-    --remote-debugging-port=9444 --proxy-server=socks5://127.0.0.1:1080 --no-first-run --no-default-browser-check about:blank
+    --remote-debugging-port=9444 --proxy-server=socks5://127.0.0.1:1080 --no-first-run --no-default-browser-check $hl about:blank
 fi
 # The Fury core with no config and no agent, launched like Chrome above: what
 # the engine does by itself, apart from the persona.
@@ -34,4 +37,5 @@ p="C:\\fury\\shared\\personas\\$persona.json"; [ -f "/c/fury/shared/personas/$pe
 [ -f /c/fury/ck-patch.json ] && export FURY_TMP_CONFIG_PATCH="$(cat /c/fury/ck-patch.json)"
 exec "$agent/target/release/fury-agent.exe" launch "$p" \
   --proxy socks5://127.0.0.1:1080 --debug-port 9444 --seed "$seed" --timezone "$tz" \
-  --core "$core" --profile-dir "C:\\fury\\ck-$name\\profile" --url about:blank --exit-ip "$exit_ip"
+  --core "$core" --profile-dir "C:\\fury\\ck-$name\\profile" --url about:blank --exit-ip "$exit_ip" \
+  ${hl:+--headless}

@@ -168,9 +168,10 @@ async fn dispatch(app: &AppHandle, method: &str, params: Value) -> Result<Value,
             if running_here().await.contains(&id) {
                 return Ok(json!({ "already_open": true }));
             }
-            let background = params.get("background").and_then(Value::as_bool).unwrap_or(false);
-            tracing::info!(profile = %id, background, "assistant opens a team profile");
-            commands::launch_for_assistant(&state, &id, background).await
+            let flag = |k: &str| params.get(k).and_then(Value::as_bool).unwrap_or(false);
+            let show = commands::Show { background: flag("background"), headless: flag("headless") };
+            tracing::info!(profile = %id, ?show, "assistant opens a team profile");
+            commands::launch_for_assistant(&state, &id, show).await
         }
         "team.stop" => {
             let id = id_param(&params)?;

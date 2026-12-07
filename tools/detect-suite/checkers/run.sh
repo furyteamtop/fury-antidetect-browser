@@ -54,7 +54,7 @@ for kind in ${FURY_KINDS:-chrome fury}; do
   for _ in $(seq 60); do up=$(curl -sf -m 3 127.0.0.1:9444/json/version || true); [ -n "$up" ] && break; sleep 2; done
   [ -n "$up" ] || { echo "no browser on 9444 for $name; see C:\\fury\\logs\\ck-$name.log on the box"; exit 1; }
   echo "$up" | grep '"Browser"' || true
-  python3 "$HERE/sweep.py" "$name"
+  python3 "$HERE/sweep.py" "$name" ${FURY_SITES:-}
 done
 rm -f "$HERE/out-launch.bat"
 runs=(); for kind in ${FURY_KINDS:-chrome fury}; do runs+=("$RUN-$kind"); done

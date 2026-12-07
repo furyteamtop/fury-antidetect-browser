@@ -42,6 +42,7 @@
 
 pub mod carrier;
 pub mod dirs;
+pub mod display;
 pub mod fdlimit;
 pub mod ipc;
 pub mod perms;

@@ -60,11 +60,30 @@ pub struct LaunchSpec<'a> {
     /// See the switches in `build_args` and patch 0305.
     pub background: bool,
 
-    /// No window at all. Never for a profile somebody browses with: a headless
-    /// Chrome differs from a windowed one in ways a site can measure. It is for
-    /// the agent's own errands on a directory no page is loaded in, which today
-    /// is one: moving a jar onto the profile's key before an upload (rekey.rs).
+    /// No window at all (`--headless=new`). Today for the agent's own errands
+    /// on a directory no page is loaded in (rekey.rs) and the CLI's
+    /// `--headless`, which the checker sweep uses.
+    ///
+    /// Measured on the build box, 07.12.2026, core 0.8.4, 16 public checkers
+    /// against Google Chrome 158 in a window: stock headless Chrome is caught
+    /// by most of them ("HeadlessChrome" in the user agent); Fury headless with
+    /// its persona and `monitor` showed nothing Chrome did not (run 1207-hl3).
+    /// Without `monitor` it was caught on the screen size; see that field.
+    /// Not yet measured on macOS.
     pub headless: bool,
+
+    /// This machine's monitor, for a headless start (`--screen-info`).
+    ///
+    /// A headless Chrome's monitor is a virtual 800x600 unless named. Measured
+    /// on the build box, 07.12.2026: fingerprint-scan.com scored 800x600
+    /// "Looks like a bot" (100) and rebrowser called it "the default screen
+    /// size of headless Chrome". The persona's 1920x1080 instead cleared both
+    /// but drew "Browser Tampering" from demo.fingerprint.com 5 times out of
+    /// 5 on a 1024x768 box, and the box's own 1024x768 drew it 0 times. So a
+    /// headless profile shows what the same profile in a window would: the
+    /// real monitor, or the screen the profile pins (headless_screen_info).
+    /// `None` leaves Chrome's 800x600; ignored without `headless`.
+    pub monitor: Option<fury_platform::display::Monitor>,
 
     /// The key the core encrypts this profile's cookies with, or `None` to
     /// leave that to the machine's own keychain.
@@ -324,6 +343,9 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
     // Neither reaches a page. Both are visible in argv, like the lock switches.
     if spec.headless {
         args.push("--headless=new".to_string());
+        if let Some(info) = headless_screen_info(spec.monitor, spec.config) {
+            args.push(format!("--screen-info={info}"));
+        }
     }
 
     if spec.background {
@@ -368,6 +390,41 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
     args
 }
 
+/// The virtual monitor for a headless start, in headless Chrome's
+/// `--screen-info` syntax (components/headless/screen_info/README.md).
+///
+/// The screen a page in a window would get: the one the profile pins, which is
+/// in the config, or else this machine's monitor, which a windowed core reads
+/// for itself (`screen.size = "real"`, overrides.rs MONITOR_KEYS). For a pinned
+/// screen the reserved strip goes where the OS puts it: the menu bar on top on
+/// a Mac, the taskbar at the bottom elsewhere.
+fn headless_screen_info(
+    monitor: Option<fury_platform::display::Monitor>,
+    config: &serde_json::Value,
+) -> Option<String> {
+    let screen = &config["screen"];
+    let n = |k: &str| screen[k].as_u64().map(|v| v as u32);
+    let depth = n("colorDepth").unwrap_or(24);
+    if let (Some(w), Some(h)) = (n("width"), n("height")) {
+        let (aw, ah) = (n("availWidth").unwrap_or(w), n("availHeight").unwrap_or(h));
+        let reserved_h = h.saturating_sub(ah);
+        let top = n("availTop").unwrap_or(0).min(reserved_h);
+        let dpr = screen["devicePixelRatio"].as_f64().unwrap_or(1.0);
+        return Some(format!(
+            "{{{w}x{h} devicePixelRatio={dpr} colorDepth={depth} workAreaTop={top} \
+             workAreaBottom={} workAreaRight={}}}",
+            reserved_h - top,
+            w.saturating_sub(aw)
+        ));
+    }
+    let m = monitor?;
+    Some(format!(
+        "{{{}x{} devicePixelRatio={} colorDepth={depth} workAreaLeft={} workAreaTop={} \
+         workAreaRight={} workAreaBottom={}}}",
+        m.width, m.height, m.device_pixel_ratio, m.work_left, m.work_top, m.work_right, m.work_bottom
+    ))
+}
+
 /// Validate, then spawn.
 ///
 /// Validation is fail-closed on purpose: launching an inconsistent profile is
@@ -393,8 +450,10 @@ pub fn spawn(spec: &LaunchSpec) -> Result<std::process::Child, LaunchError> {
     // widevine.rs. Never fatal, like the staging at startup on other systems:
     // a profile without DRM opens, one that refuses to open is an outage.
     // Idempotent, and an APFS clone, so a launch does not wait on 19 MB.
+    // Not for the agent's own headless errands (rekey.rs), which load no page;
+    // a headless profile a script drives does, and gets one like a window.
     #[cfg(target_os = "macos")]
-    if !spec.headless {
+    if !spec.headless || spec.monitor.is_some() {
         match crate::widevine::stage_into_profile(spec.user_data_dir) {
             Ok(s) => tracing::debug!(to = %s.to.display(), "Widevine CDM in the profile"),
             Err(e) => tracing::warn!(
@@ -539,6 +598,42 @@ mod tests {
         )
     }
 
+    #[test]
+    fn a_headless_start_gets_the_screen_a_window_would_not_headless_800x600() {
+        let monitor = fury_platform::display::Monitor {
+            width: 1024, height: 768, device_pixel_ratio: 1.0,
+            work_left: 0, work_top: 0, work_right: 0, work_bottom: 40,
+        };
+        // The default: no size in the config, the monitor's.
+        let real = serde_json::json!({ "screen": { "size": "real", "colorDepth": 24 } });
+        let mut spec = spec_for(LaunchRestrictions::for_perms(PermSet::full_profile_work()), &real);
+        spec.monitor = Some(monitor);
+        // In a window Chrome reads the monitor itself: no switch.
+        assert!(!build_args(&spec).iter().any(|a| a.starts_with("--screen-info")));
+        spec.headless = true;
+        let args = build_args(&spec);
+        assert!(args.contains(&"--headless=new".to_string()));
+        assert!(args.contains(&"--screen-info={1024x768 devicePixelRatio=1 colorDepth=24 \
+            workAreaLeft=0 workAreaTop=0 workAreaRight=0 workAreaBottom=40}".to_string()), "{args:?}");
+        // No monitor to read: Chrome's own default rather than a guess.
+        spec.monitor = None;
+        assert!(!build_args(&spec).iter().any(|a| a.starts_with("--screen-info")));
+
+        // A pinned screen is in the config, and wins over the monitor.
+        let pinned = serde_json::json!({ "screen": { "width": 1920, "height": 1080, "availWidth": 1920,
+            "availHeight": 1032, "availTop": 0, "devicePixelRatio": 1.25, "colorDepth": 24 } });
+        assert_eq!(
+            headless_screen_info(Some(monitor), &pinned).unwrap(),
+            "{1920x1080 devicePixelRatio=1.25 colorDepth=24 workAreaTop=0 workAreaBottom=48 workAreaRight=0}"
+        );
+        let mac = serde_json::json!({ "screen": { "width": 1512, "height": 982, "availWidth": 1512,
+            "availHeight": 949, "availTop": 33, "devicePixelRatio": 2.0, "colorDepth": 30 } });
+        assert_eq!(
+            headless_screen_info(None, &mac).unwrap(),
+            "{1512x982 devicePixelRatio=2 colorDepth=30 workAreaTop=33 workAreaBottom=0 workAreaRight=0}"
+        );
+    }
+
     fn spec_for(restrictions: LaunchRestrictions, cfg: &serde_json::Value) -> LaunchSpec<'_> {
         LaunchSpec {
             dock_name: None,
@@ -552,6 +647,7 @@ mod tests {
             debug_port: Some(9222),
             background: false,
             headless: false,
+            monitor: None,
             os_crypt_key: None,
             ui_locale: "de",
         }

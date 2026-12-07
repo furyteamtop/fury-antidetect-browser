@@ -166,6 +166,8 @@ impl Browser {
             debug_port: Some(0),
             background: false,
             headless: true,
+            // No page is ever loaded: nothing to show a screen to.
+            monitor: None,
         })?;
         let mut browser = Self { child, ws: String::new(), _nowhere: nowhere };
         let (_, ws) = crate::ipc::devtools_endpoint(dir).await.ok_or_else(|| {

@@ -501,7 +501,7 @@ impl Agent {
 
     /// Open a local profile with its debugging port and warm it.
     async fn farm_local(&self, s: &crate::farm::Start) -> anyhow::Result<()> {
-        self.launch(&s.profile_id, None, None, None, None, true, false).await?;
+        self.launch(&s.profile_id, None, None, None, None, true, false, false).await?;
         let ws = self
             .running
             .lock()
@@ -2050,7 +2050,7 @@ impl Agent {
                     }
                     let is_running = self.running.lock().await.contains_key(&id);
                     if !is_running {
-                        if let Err(e) = self.launch(&id, None, None, None, None, true, false).await {
+                        if let Err(e) = self.launch(&id, None, None, None, None, true, false, false).await {
                             refused.push(refusal(&id, &e));
                             continue;
                         }
@@ -2096,7 +2096,7 @@ impl Agent {
                     }
                     let is_running = self.running.lock().await.contains_key(&id);
                     if !is_running {
-                        if let Err(e) = self.launch(&id, None, None, None, None, true, false).await {
+                        if let Err(e) = self.launch(&id, None, None, None, None, true, false, false).await {
                             refused.push(refusal(&id, &e));
                             continue;
                         }
@@ -2583,7 +2583,7 @@ impl Agent {
                                  CDP enabled"
                             );
                         }
-                        let out = self.launch(&id, None, None, None, None, true, false).await?;
+                        let out = self.launch(&id, None, None, None, None, true, false, false).await?;
                         let ws = out
                             .get("ws_endpoint")
                             .and_then(|v| v.as_str())
@@ -2849,6 +2849,11 @@ impl Agent {
                 // way into the browser nobody is watching.
                 let cdp = params.get("cdp").and_then(|v| v.as_bool()).unwrap_or(false);
                 let background = params.get("background").and_then(|v| v.as_bool()).unwrap_or(false);
+                // No window at all, for scripts running many profiles at once
+                // (tester, 07.12.2026: 5-10 windows load the GPU, and a
+                // minimized one is throttled). Measured against the checkers
+                // before it was offered: see launcher.rs `headless`.
+                let headless = params.get("headless").and_then(|v| v.as_bool()).unwrap_or(false);
                 self.launch(
                     &str_param(&params, "id")?,
                     server,
@@ -2857,6 +2862,7 @@ impl Agent {
                     team,
                     cdp,
                     background,
+                    headless,
                 )
                 .await
             }
@@ -3029,6 +3035,7 @@ impl Agent {
         team: Option<TeamKeys>,
         cdp: bool,
         background: bool,
+        headless: bool,
     ) -> anyhow::Result<serde_json::Value> {
         let profile_key = team.as_ref().map(|t| t.profile_key);
         let key_generation = team.as_ref().and_then(|t| t.key_generation);
@@ -3572,8 +3579,12 @@ impl Agent {
             // check and the exec, and the failure lands as a browser that
             // started without CDP for no visible reason.
             debug_port: wants_cdp.then_some(0),
-            background,
-            headless: false,
+            // One or the other: a headless browser has no window to put behind.
+            background: background && !headless,
+            headless,
+            // The screen a window on this machine would get, so the page
+            // cannot tell headless from a window by it (launcher.rs).
+            monitor: if headless { fury_platform::display::primary() } else { None },
         })?;
 
         let pid = child.id();
@@ -3606,7 +3617,9 @@ impl Agent {
                 child,
                 relay_port,
                 ws_endpoint: cdp_endpoint.as_ref().map(|(_, ws)| ws.clone()),
-                background,
+                // A headless page has no focus either; the page tools give it
+                // one the same way.
+                background: background || headless,
                 relay: relay_task,
                 server: server.map(|s| (s, pulled_version)),
                 profile_key,
@@ -4504,7 +4517,7 @@ mod double_launch_tests {
             "timezone": null, "languages": null, "start_urls": [], "last_opened_at": null
         }))
         .unwrap();
-        let launch = || agent.launch("p-double", None, None, Some(profile.clone()), None, false, false);
+        let launch = || agent.launch("p-double", None, None, Some(profile.clone()), None, false, false, false);
 
         // Boxed, so that dropping it below drops the launch and not a pin.
         let mut first = Box::pin(launch());

@@ -280,10 +280,26 @@ GET  /v1/status
 GET  /v1/profiles
 GET  /v1/proxies
 GET  /v1/personas
-POST /v1/profiles/start   {"id": "…", "cdp": true}
+POST /v1/profiles/start   {"id": "…", "cdp": true, "background": false, "headless": false}
                           → { pid, relay_port, debug_port?, ws_endpoint? }
 POST /v1/profiles/stop    {"id": "…"}
 ```
+
+Как показывается браузер, запущенный скриптом:
+
+- без флагов: обычное окно поверх остальных;
+- `"background": true`: окно открывается позади остальных и не забирает фокус. Перекрытая
+  страница считается видимой, поэтому таймеры, `requestAnimationFrame` и canvas не
+  замедляются. Свёрнутое окно Chromium замедляет, как и обычный Chrome;
+- `"headless": true`: окна нет вовсе (`--headless=new`), для многих профилей сразу.
+  Отпечаток, прокси и расширения те же. Экран страница видит тот же, что в окне на этой
+  машине: монитор, или экран, заданный в профиле. Headless важнее `background`.
+
+Headless проверен 07.12.2026 на Windows-сервере сборки (ядро 0.8.4) всеми чекерами из
+`tools/detect-suite/checkers` рядом с Google Chrome 158 в окне: отличий нет. Обычный
+`chrome --headless=new` там же ловят почти все. Пока экран headless был 800x600 или
+экраном персоны, его ловили fingerprint-scan.com и demo.fingerprint.com: подробности в
+`launcher.rs`, поле `monitor`. На macOS headless ещё не проверялся.
 
 Идентификатор едет в теле, а не в пути. Маршрутов `/{id}/status` и `/{id}/proxy/rotate`
 нет: ротация доступна только приложению по сокету (`proxies.rotate`). Каждый маршрут —

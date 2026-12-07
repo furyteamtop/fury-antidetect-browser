@@ -449,6 +449,7 @@ async fn call(
         // Debugging port always: the window opens a team profile for a
         // caller only so that the caller can drive it.
         ask["background"] = params.get("background").cloned().unwrap_or(serde_json::json!(false));
+        ask["headless"] = params.get("headless").cloned().unwrap_or(serde_json::json!(false));
     }
     let r = crate::mcp::shell_call(team_method, ask).await.map_err(|e| {
         anyhow::anyhow!(
@@ -825,6 +826,7 @@ mod tests {
                 .collect();
             assert_eq!(asked, [("team.launch", "t1"), ("team.stop", "t1"), ("team.launch", "busy")]);
             assert_eq!(seen[0]["params"]["background"], false, "a warm-up runs in front");
+            assert_eq!(seen[0]["params"]["headless"], false);
         }
 
         // A profile of this machine's own stays with the agent.

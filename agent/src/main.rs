@@ -431,7 +431,11 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
         // MCP's background start, by hand: for checking patch 0305 on a
         // desktop without going through a stored profile.
         background: args.iter().any(|a| a == "--background"),
-        headless: false,
+        // --headless=new with the whole persona, by hand: for measuring what a
+        // headless profile shows checkers next to a windowed one (checkers/
+        // box-launch.sh, kind fury-headless) before any profile is offered it.
+        headless: args.iter().any(|a| a == "--headless"),
+        monitor: fury_platform::display::primary(),
     };
 
     let mut child = launcher::spawn(&spec)?;
