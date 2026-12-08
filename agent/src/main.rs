@@ -78,6 +78,16 @@ async fn main() -> anyhow::Result<()> {
             if let Some((before, after)) = fury_platform::raise_fd_limit() {
                 tracing::info!(before, after, "open-file limit");
             }
+            // Before any startup work. Agent::new restricts the data directory,
+            // the database opens, the local API takes its port, and only then
+            // did serve() ask whether this machine already had an agent: issue
+            // #65 (0.8.4, Windows) measured ~60 s of that before a duplicate
+            // gave up, while the shell kept starting more. serve() still asks
+            // again before binding, for the agent that starts in the meantime.
+            let endpoint = paths::ipc_endpoint();
+            if fury_platform::Stream::connect(&endpoint).await.is_ok() {
+                anyhow::bail!("another fury-agent is already running on this machine ({endpoint})");
+            }
             let agent = ipc::Agent::new().await?;
             // Farming plans run whether or not a window is open. See farm.rs.
             agent.start_farming();
