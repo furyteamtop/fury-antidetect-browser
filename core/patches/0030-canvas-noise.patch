@@ -717,10 +717,10 @@ index 58b36fc03e..04e929bb52 100644
  }  // namespace blink
 diff --git a/third_party/blink/renderer/platform/graphics/fury_flat.h b/third_party/blink/renderer/platform/graphics/fury_flat.h
 new file mode 100644
-index 0000000000..2a0c8daefd
+index 0000000000..2fa8e6c7ed
 --- /dev/null
 +++ b/third_party/blink/renderer/platform/graphics/fury_flat.h
-@@ -0,0 +1,352 @@
+@@ -0,0 +1,364 @@
 +// Copyright 2026 The Fury Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -787,7 +787,12 @@ index 0000000000..2a0c8daefd
 +// upside down (WebGL's readPixels against the same canvas drawn into 2D) is
 +// noised the same. Not its neighbours' values either: a tile drawn twice
 +// under a clip, with other tiles around each copy, then differed along its
-+// border (anti.bot's twin tile, 6 pixels, 10.12.2026). A real
++// border (anti.bot's twin tile, 6 pixels, 10.12.2026). For a half-transparent
++// pixel only its alpha counts: toDataURL's pixels arrive unpremultiplied and
++// are premultiplied again here, which moves a channel by one, and a hash of
++// all four bytes then decided differently from getImageData's copy
++// (verify-0030 on the macOS core, 10.12.2026). Alpha survives that exactly,
++// and so does an opaque pixel's colour. A real
 +// rasteriser draws the same glyph at another whole-pixel offset into the same
 +// bytes, and anti.bot checks exactly that: eight copies of one string side by
 +// side read back as eight equal cells in Chrome, and as eight different ones
@@ -881,10 +886,15 @@ index 0000000000..2a0c8daefd
 +           original[a + 2] == original[b + 2] &&
 +           original[a + 3] == original[b + 3];
 +  };
++  // Red, green, blue, alpha whatever the byte order: toDataURL's pixels are
++  // BGRA on macOS and getImageData's RGBA, and a key read in memory order
++  // noised the same pixel two ways (verify-0030, 10.12.2026).
 +  auto pixel = [&](size_t a) -> uint64_t {
-+    return static_cast<uint64_t>(original[a]) |
++    const size_t r = bgra ? a + 2 : a;
++    const size_t b = bgra ? a : a + 2;
++    return static_cast<uint64_t>(original[r]) |
 +           static_cast<uint64_t>(original[a + 1]) << 8 |
-+           static_cast<uint64_t>(original[a + 2]) << 16 |
++           static_cast<uint64_t>(original[b]) << 16 |
 +           static_cast<uint64_t>(original[a + 3]) << 24;
 +  };
 +  auto masked_in = [&](int x, int y) {
@@ -934,7 +944,9 @@ index 0000000000..2a0c8daefd
 +      if (all_equal) {
 +        continue;
 +      }
-+      const uint64_t h = Mix(seed ^ pixel(p));
++      const uint64_t key =
++          alpha == 255 ? pixel(p) : (uint64_t{1} << 32) | alpha;
++      const uint64_t h = Mix(seed ^ key);
 +      if (h & 1) {
 +        continue;
 +      }
