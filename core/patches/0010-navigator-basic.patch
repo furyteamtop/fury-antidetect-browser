@@ -69,7 +69,7 @@ index 533e82db97..6f4bcd3f4c 100644
    while (t.GetNext()) {
      std::string language = t.token();
 diff --git a/third_party/blink/renderer/core/events/navigator_events.cc b/third_party/blink/renderer/core/events/navigator_events.cc
-index a57561775c..eee3a64cb5 100644
+index a57561775c..2145d764fc 100644
 --- a/third_party/blink/renderer/core/events/navigator_events.cc
 +++ b/third_party/blink/renderer/core/events/navigator_events.cc
 @@ -30,6 +30,8 @@
@@ -81,56 +81,63 @@ index a57561775c..eee3a64cb5 100644
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/frame/local_frame.h"
  #include "third_party/blink/renderer/core/frame/navigator.h"
-@@ -38,6 +40,17 @@
+@@ -38,6 +40,20 @@
  namespace blink {
  
  int32_t NavigatorEvents::maxTouchPoints(Navigator& navigator) {
 +  // No Mac has a touchscreen, so a macOS persona reporting anything but 0 here
 +  // contradicts itself. shared-rs/src/fingerprint.rs rejects that combination
 +  // before launch; this is the half that makes the correct value reachable.
-+  if (const fury::FuryConfig* config = fury::FuryConfig::Get()) {
-+    if (std::optional<int> points =
-+            config->GetInt("navigator.maxTouchPoints")) {
-+      if (*points >= 0) {
-+        return static_cast<int32_t>(*points);
-+      }
-+    }
++  // Looked up once per process: the config never changes after startup, and
++  // a dictionary lookup on every call made it measurably slower
++  // than Chrome's. anti.bot times it against navigator.product in a loop
++  // (10.12.2026).
++  static const std::optional<int> points = [] {
++    const fury::FuryConfig* config = fury::FuryConfig::Get();
++    return config ? config->GetInt("navigator.maxTouchPoints") : std::nullopt;
++  }();
++  if (points && *points >= 0) {
++    return static_cast<int32_t>(*points);
 +  }
    LocalDOMWindow* window = navigator.DomWindow();
    return window ? window->GetFrame()->GetSettings()->GetMaxTouchPoints() : 0;
  }
 diff --git a/third_party/blink/renderer/core/execution_context/navigator_base.cc b/third_party/blink/renderer/core/execution_context/navigator_base.cc
-index 83f427c5ec..73500986b0 100644
+index 83f427c5ec..1f5392291b 100644
 --- a/third_party/blink/renderer/core/execution_context/navigator_base.cc
 +++ b/third_party/blink/renderer/core/execution_context/navigator_base.cc
-@@ -4,6 +4,8 @@
+@@ -4,6 +4,9 @@
  
  #include "third_party/blink/renderer/core/execution_context/navigator_base.h"
  
++#include "base/no_destructor.h"
 +#include "components/fury/fury_config.h"
 +
  #include "base/feature_list.h"
  #include "build/build_config.h"
  #include "third_party/blink/public/common/features.h"
-@@ -67,6 +69,16 @@ String NavigatorBase::userAgent() const {
+@@ -67,6 +70,19 @@ String NavigatorBase::userAgent() const {
  }
  
  String NavigatorBase::platform() const {
 +  // NavigatorBase backs both Navigator and WorkerNavigator; overriding here
 +  // covers every context with one change.
-+  if (const fury::FuryConfig* config = fury::FuryConfig::Get()) {
-+    if (std::optional<std::string> platform =
-+            config->GetString("navigator.platform")) {
-+      if (!platform->empty()) {
-+        return String::FromUtf8(*platform);
-+      }
-+    }
++  // Looked up once per process: the config never changes after startup, and
++  // a dictionary lookup on every call made it measurably slower
++  // than Chrome's. anti.bot times it against navigator.product in a loop
++  // (10.12.2026).
++  static const base::NoDestructor<std::optional<std::string>> platform([] {
++    const fury::FuryConfig* config = fury::FuryConfig::Get();
++    return config ? config->GetString("navigator.platform") : std::nullopt;
++  }());
++  if (*platform && !(*platform)->empty()) {
++    return String::FromUtf8(**platform);
 +  }
  #if BUILDFLAG(IS_ANDROID)
    // We need to check the ReduceUserAgentMinorVersion feature flag for
    // Android WebView, which does not currently ship a reduced User-Agent.
 diff --git a/third_party/blink/renderer/core/frame/navigator_device_memory.cc b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
-index 05fa33e456..3702998244 100644
+index 05fa33e456..e9c8a350bd 100644
 --- a/third_party/blink/renderer/core/frame/navigator_device_memory.cc
 +++ b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
 @@ -4,6 +4,8 @@
@@ -142,38 +149,60 @@ index 05fa33e456..3702998244 100644
  #include "third_party/blink/public/common/device_memory/approximated_device_memory.h"
  #include "third_party/blink/public/mojom/use_counter/metrics/web_feature.mojom-shared.h"
  #include "third_party/blink/renderer/core/dom/document.h"
-@@ -12,6 +14,14 @@
+@@ -12,6 +14,17 @@
  namespace blink {
  
  float NavigatorDeviceMemory::deviceMemory() const {
-+  if (const fury::FuryConfig* config = fury::FuryConfig::Get()) {
-+    if (std::optional<double> memory =
-+            config->GetDouble("navigator.deviceMemory")) {
-+      if (*memory > 0) {
-+        return static_cast<float>(*memory);
-+      }
-+    }
++  // Looked up once per process: the config never changes after startup, and
++  // a dictionary lookup on every call made it measurably slower
++  // than Chrome's. anti.bot times it against navigator.product in a loop
++  // (10.12.2026).
++  static const std::optional<double> memory = [] {
++    const fury::FuryConfig* config = fury::FuryConfig::Get();
++    return config ? config->GetDouble("navigator.deviceMemory") : std::nullopt;
++  }();
++  if (memory && *memory > 0) {
++    return static_cast<float>(*memory);
 +  }
    return ApproximatedDeviceMemory::GetApproximatedDeviceMemory();
  }
  
 diff --git a/third_party/blink/renderer/core/frame/navigator_language.cc b/third_party/blink/renderer/core/frame/navigator_language.cc
-index 4bb64aa4d0..5259a71941 100644
+index 4bb64aa4d0..424fef086f 100644
 --- a/third_party/blink/renderer/core/frame/navigator_language.cc
 +++ b/third_party/blink/renderer/core/frame/navigator_language.cc
-@@ -4,6 +4,8 @@
+@@ -4,6 +4,9 @@
  
  #include "third_party/blink/renderer/core/frame/navigator_language.h"
  
++#include "base/no_destructor.h"
 +#include "components/fury/fury_config.h"
 +
  #include "services/network/public/cpp/features.h"
  #include "third_party/blink/renderer/core/probe/core_probes.h"
  #include "third_party/blink/renderer/platform/language.h"
-@@ -39,6 +41,26 @@ AtomicString NavigatorLanguage::language() {
+@@ -38,7 +41,40 @@ AtomicString NavigatorLanguage::language() {
+ }
  
  const Vector<String>& NavigatorLanguage::languages() {
++  // Only when Chrome itself has just rebuilt the list, which is the only time
++  // ours was overwritten: on a language change, or on every call while
++  // DevTools overrides Accept-Language (EnsureUpdatedLanguage leaves the list
++  // dirty then). Rebuilding it from the config on every call made
++  // navigator.language six times slower than Chrome's, and anti.bot times
++  // that getter in a loop (10.12.2026). The list itself is read once per
++  // process; the config never changes after startup.
++  const bool was_dirty = languages_dirty_;
    EnsureUpdatedLanguage();
++  if (!was_dirty && !languages_dirty_) {
++    return languages_;
++  }
++  static const base::NoDestructor<std::optional<std::vector<std::string>>>
++      configured([] {
++        const fury::FuryConfig* config = fury::FuryConfig::Get();
++        return config ? config->GetStringList("navigator.languages")
++                      : std::nullopt;
++      }());
 +  // Phase 0 measured this as a real difference between a clean Chromium and
 +  // real Chrome: "ru-RU" against "ru-RU,ru,en-US,en". The list is also derived
 +  // from the proxy country at profile level, so it must be settable outright.
@@ -181,18 +210,14 @@ index 4bb64aa4d0..5259a71941 100644
 +  // An empty configured list is rejected rather than honoured: no real browser
 +  // reports zero languages, so obeying it would create the contradiction this
 +  // whole patch series exists to avoid.
-+  if (const fury::FuryConfig* config = fury::FuryConfig::Get()) {
-+    if (std::optional<std::vector<std::string>> langs =
-+            config->GetStringList("navigator.languages")) {
-+      if (!langs->empty()) {
-+        languages_.clear();
-+        languages_.reserve(static_cast<wtf_size_t>(langs->size()));
-+        for (const std::string& lang : *langs) {
-+          languages_.push_back(String::FromUtf8(lang));
-+        }
-+        languages_dirty_ = false;
-+      }
++  if (const std::optional<std::vector<std::string>>& langs = *configured;
++      langs && !langs->empty()) {
++    languages_.clear();
++    languages_.reserve(static_cast<wtf_size_t>(langs->size()));
++    for (const std::string& lang : *langs) {
++      languages_.push_back(String::FromUtf8(lang));
 +    }
++    languages_dirty_ = false;
 +  }
    return languages_;
  }

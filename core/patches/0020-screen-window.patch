@@ -147,24 +147,28 @@ index ed5028943e..b439c025e8 100644
  #include "base/numerics/safe_conversions.h"
  #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom-blink.h"
  #include "third_party/blink/renderer/core/dom/document.h"
-@@ -106,6 +108,16 @@ unsigned Screen::colorDepth() const {
+@@ -106,6 +108,20 @@
    // https://drafts.csswg.org/cssom-view/#dom-screen-colordepth
    unsigned unknown_color_depth = 24u;
  
 +  // pixelDepth() forwards to this, so both follow one value — no real browser
 +  // reports the two differently.
-+  if (const fury::FuryConfig* config = fury::FuryConfig::Get()) {
-+    if (std::optional<int> depth = config->GetInt("screen.colorDepth")) {
-+      if (*depth > 0) {
-+        return static_cast<unsigned>(*depth);
-+      }
-+    }
++  //
++  // Looked up once per process, like every screen field below: the config
++  // never changes after startup, and anti.bot times screen.width and
++  // screen.colorDepth against navigator.product in a loop (10.12.2026).
++  static const std::optional<int> depth = [] {
++    const fury::FuryConfig* config = fury::FuryConfig::Get();
++    return config ? config->GetInt("screen.colorDepth") : std::nullopt;
++  }();
++  if (depth && *depth > 0) {
++    return static_cast<unsigned>(*depth);
 +  }
 +
    if (!DomWindow()) {
      return unknown_color_depth;
    }
-@@ -175,6 +187,39 @@ gfx::Rect Screen::GetRect(bool available) const {
+@@ -175,6 +191,59 @@
    LocalFrame* frame = DomWindow()->GetFrame();
    const display::ScreenInfo& screen_info = GetScreenInfo();
    gfx::Rect rect = available ? screen_info.available_rect : screen_info.rect;
@@ -176,11 +180,31 @@ index ed5028943e..b439c025e8 100644
 +  //
 +  // Fields are applied independently: pinning the resolution while leaving the
 +  // available area to the real machine is a legitimate combination.
-+  if (const fury::FuryConfig* config = fury::FuryConfig::Get()) {
-+    const std::optional<int> width = config->GetInt(
-+        available ? "screen.availWidth" : "screen.width");
-+    const std::optional<int> height = config->GetInt(
-+        available ? "screen.availHeight" : "screen.height");
++  //
++  // Read once per process (see colorDepth()).
++  struct FuryScreen {
++    bool configured = false;
++    std::optional<int> width, height, avail_width, avail_height, avail_left,
++        avail_top;
++  };
++  static const FuryScreen fury_screen = [] {
++    FuryScreen out;
++    if (const fury::FuryConfig* config = fury::FuryConfig::Get()) {
++      out.configured = true;
++      out.width = config->GetInt("screen.width");
++      out.height = config->GetInt("screen.height");
++      out.avail_width = config->GetInt("screen.availWidth");
++      out.avail_height = config->GetInt("screen.availHeight");
++      out.avail_left = config->GetInt("screen.availLeft");
++      out.avail_top = config->GetInt("screen.availTop");
++    }
++    return out;
++  }();
++  if (fury_screen.configured) {
++    const std::optional<int>& width =
++        available ? fury_screen.avail_width : fury_screen.width;
++    const std::optional<int>& height =
++        available ? fury_screen.avail_height : fury_screen.height;
 +    if (width && *width > 0) {
 +      rect.set_width(*width);
 +    }
@@ -188,11 +212,11 @@ index ed5028943e..b439c025e8 100644
 +      rect.set_height(*height);
 +    }
 +    if (available) {
-+      if (std::optional<int> left = config->GetInt("screen.availLeft")) {
-+        rect.set_x(*left);
++      if (fury_screen.avail_left) {
++        rect.set_x(*fury_screen.avail_left);
 +      }
-+      if (std::optional<int> top = config->GetInt("screen.availTop")) {
-+        rect.set_y(*top);
++      if (fury_screen.avail_top) {
++        rect.set_y(*fury_screen.avail_top);
 +      }
 +    } else {
 +      // The screen rect is always at the origin; only the available rect is

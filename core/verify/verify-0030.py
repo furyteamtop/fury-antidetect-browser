@@ -9,8 +9,8 @@ twice and gets two answers has found a browser that no real one behaves like.
 What 0030 claims is harder, and each part is checkable:
 
   1. STABLE. The same canvas read twice gives the same bytes. The noise is a
-     pure function of the seed and the pixel's absolute position, not of a
-     counter or a clock.
+     pure function of the seed and of the pixel and its four neighbours, not
+     of a counter or a clock.
 
   2. SEED-DEPENDENT. Two profiles with different seeds disagree. Otherwise
      every Fury profile shares one canvas hash, which is a fingerprint of the
@@ -47,6 +47,15 @@ What 0030 claims is harder, and each part is checkable:
      single-colour glyph another colour (real Chrome: 0 of 429 such pixels
      off-colour) and never moves a flat area. The first noise did both, and
      pixelscan said "Masking detected" until it stopped (29.09.2026).
+
+  10. WHERE, NOT EVERYWHERE; WHAT, NOT WHERE. anti.bot (10.12.2026) draws
+     cells it can compute exactly in JavaScript -- solid fills, putImageData,
+     a clean canvas copied with drawImage and as a pattern -- beside cells of
+     text, and counts the exact pixels that differ: real Chrome none. It also
+     draws one string eight times at whole-pixel offsets, and real Chrome
+     reads back eight equal cells. So noise stays inside the area something
+     platform-dependent was drawn, a copy of a clean canvas is exact, and the
+     noise follows the pixels' content, not their coordinates.
 
   8. toBlob() AGREES. On the main thread toBlob() encodes progressively from
      the source pixels and never touched ImageDataBuffer, so before 27.09.2026
@@ -215,6 +224,66 @@ EXACT = """
   for (let i = 0; i < td.length; i += 4)
     if (td[i] !== 0x33 || td[i + 1] !== 0x66 || td[i + 2] !== 0x99) resetWrong++;
   return JSON.stringify({gridWrong, rects: r.toDataURL(), colours, resetWrong});
+})()
+"""
+
+# Claim 10: anti.bot's cint checks, reduced to what they test.
+CINT = """
+(async () => {
+  const rnd = (i) => (i * 2654435761 >>> 0) % 256;
+  // A clean source: random opaque pixels, put.
+  const s = document.createElement('canvas'); s.width = 16; s.height = 16;
+  const sx = s.getContext('2d');
+  const sd = sx.createImageData(16, 16);
+  for (let i = 0; i < sd.data.length; i += 4) {
+    sd.data[i] = rnd(i); sd.data[i + 1] = rnd(i + 1); sd.data[i + 2] = rnd(i + 2);
+    sd.data[i + 3] = 255;
+  }
+  sx.putImageData(sd, 0, 0);
+  const at = (x, y) => [(((y % 16) + 16) % 16) * 16 + (((x % 16) + 16) % 16)];
+  const c = document.createElement('canvas'); c.width = 160; c.height = 48;
+  const cx = c.getContext('2d');
+  cx.fillStyle = 'rgb(10,200,30)'; cx.fillRect(0, 0, 160, 48);
+  cx.drawImage(s, 0, 0, 16, 16, 4, 4, 16, 16);          // copy at (4,4)
+  cx.save(); cx.translate(3, 2);
+  cx.fillStyle = cx.createPattern(s, 'repeat');
+  cx.fillRect(21, 2, 20, 20);                          // tiles from (3,2)
+  cx.restore();
+  // The same source through createImageBitmap, at (48,4).
+  const bmp = await createImageBitmap(s);
+  cx.drawImage(bmp, 48, 4);
+  // Text far from the exact cells makes the canvas noisy.
+  cx.fillStyle = '#000'; cx.font = '20px sans-serif'; cx.fillText('Hxg', 100, 30);
+  const d = cx.getImageData(0, 0, 160, 48).data;
+  let exactWrong = 0;
+  for (let y = 0; y < 48; y++) for (let x = 0; x < 80; x++) {
+    let want;
+    if (x >= 4 && x < 20 && y >= 4 && y < 20) want = (at(x - 4, y - 4)[0]) * 4;
+    else if (x >= 24 && x < 44 && y >= 4 && y < 24) want = (at(x - 3, y - 2)[0]) * 4;
+    else if (x >= 48 && x < 64 && y >= 4 && y < 20) want = (at(x - 48, y - 4)[0]) * 4;
+    const o = (y * 160 + x) * 4;
+    const w = want === undefined ? [10, 200, 30, 255]
+        : [sd.data[want], sd.data[want + 1], sd.data[want + 2], 255];
+    if (d[o] !== w[0] || d[o + 1] !== w[1] || d[o + 2] !== w[2] || d[o + 3] !== w[3]) exactWrong++;
+  }
+  // One string eight times, 24 px apart.
+  const t = document.createElement('canvas'); t.width = 8 * 24; t.height = 16;
+  const tx = t.getContext('2d');
+  tx.fillStyle = 'rgb(250,248,240)'; tx.fillRect(0, 0, t.width, 16);
+  tx.fillStyle = 'rgb(20,20,60)'; tx.font = '13px Arial, sans-serif';
+  for (let i = 0; i < 8; i++) tx.fillText('gÅ', i * 24 + 2, 12);
+  const td = tx.getImageData(0, 0, t.width, 16).data;
+  const cells = [];
+  for (let i = 0; i < 8; i++) {
+    let h = '';
+    for (let y = 0; y < 16; y++) for (let x = 1; x < 23; x++) {
+      const o = (y * t.width + i * 24 + x) * 4;
+      h += td[o] + ',' + td[o + 1] + ',' + td[o + 2] + ',' + td[o + 3] + ';';
+    }
+    cells.push(h);
+  }
+  return JSON.stringify({exactWrong, cellsDistinct: new Set(cells.slice(1, 7)).size,
+                         cells: cells.slice(1, 7)});
 })()
 """
 
@@ -405,6 +474,16 @@ def main():
                      f"text makes a canvas noisy and assigning its width makes it "
                      f"exact again ({exact['resetWrong']} of 1024 wrong after the "
                      f"reset)")
+
+        cint = json.loads(s.js(CINT))
+        claims.check(cint["exactWrong"] == 0,
+                     f"solid fill, a clean canvas copied with drawImage, as a "
+                     f"pattern and through createImageBitmap read back exactly beside noised text -- anti.bot's "
+                     f"check ({cint['exactWrong']} of 3840 wrong)")
+        claims.check(cint["cellsDistinct"] == 1,
+                     f"one string drawn at six whole-pixel offsets reads back as "
+                     f"six equal cells, as a rasteriser draws it "
+                     f"({cint['cellsDistinct']} different)")
 
         blob = json.loads(s.js(BLOB))
         _, _, blob_px = decode_png(blob["blob"])
