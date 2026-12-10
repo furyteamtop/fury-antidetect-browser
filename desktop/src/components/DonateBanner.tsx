@@ -18,6 +18,8 @@ import { Icon } from "./Icon";
  *  author's own words in the two languages he wrote them in, not interface
  *  copy, and it should not be machine-turned into thirteen more. */
 
+type Lang = "en" | "ru";
+
 const SEEN = "fury.donate.seenVersion";
 const SHOWN = "fury.donate.shownAt";
 const GAP_MS = 14 * 24 * 60 * 60 * 1000;
@@ -48,8 +50,12 @@ function decide(version: string, now: number): boolean {
       const before = Object.keys(localStorage).some((k) => k.startsWith("fury.") && k !== SEEN);
       if (!before) return false;
     }
+    // A release with notes of its own is shown to everybody who updates to
+    // it: the owner asked for 0.8.7's changes to be read in the application
+    // itself, with a request written for that release (10.12.2026). The two
+    // weeks still apply to the general request, and are counted from here.
     const last = Number(localStorage.getItem(SHOWN) ?? 0);
-    if (last && now - last < GAP_MS) return false;
+    if (!RELEASES[version] && last && now - last < GAP_MS) return false;
     localStorage.setItem(SHOWN, String(now));
     return true;
   } catch {
@@ -58,7 +64,37 @@ function decide(version: string, now: number): boolean {
   }
 }
 
-type Lang = "en" | "ru";
+/** What changed in a release, and the request written for it, in the two
+ *  languages of the request below. Only releases the owner wrote one for. */
+type Release = Record<Lang, { title: string; changes: string[]; ask: string }>;
+
+const RELEASES: Record<string, Release> = {
+  "0.8.7": {
+    en: {
+      title: "What's new in Fury 0.8.7",
+      changes: [
+        "Audio: checkers such as anti.bot no longer see that the audio fingerprint is altered. Each profile keeps its own.",
+        "Canvas: noise only where real computers draw differently (text, curves). Solid shapes, copies and patterns come out exactly as in Chrome. pixelscan says \"No masking detected\", BrowserScan gives 100%.",
+        "The browser answers questions about the system (language, cores, screen) as fast as Chrome. Some checkers time this.",
+        "Project export: cookies now open on another computer, profiles with a proxy import on a new machine, and a profile stops at once instead of after 10 seconds.",
+        "Windows: starting Fury twice no longer spends a minute on a second agent.",
+      ],
+      ask: "I put a lot into this update: days of hunting down how checkers tell an antidetect from real Chrome, and dozens of core builds to make Fury pass them. Fury stays free. If it helps you, please support it with a donation of any size. It really does keep the updates coming.",
+    },
+    ru: {
+      title: "Что нового в Fury 0.8.7",
+      changes: [
+        "Звук: проверки вроде anti.bot больше не видят, что звуковой отпечаток изменён. У каждого профиля он по-прежнему свой.",
+        "Canvas: шум только там, где настоящие компьютеры рисуют по-разному (текст, линии). Простые фигуры, копии и узоры выходят точь-в-точь как в Chrome. pixelscan пишет «No masking detected», BrowserScan даёт 100%.",
+        "Браузер отвечает на вопросы о системе (язык, ядра, экран) так же быстро, как Chrome. Некоторые проверки это засекают.",
+        "Экспорт проектов: cookies теперь открываются на другом компьютере, профили с прокси импортируются на новую машину, а профиль останавливается сразу, а не через 10 секунд.",
+        "Windows: повторный запуск Fury больше не тратит минуту на второй агент.",
+      ],
+      ask: "В это обновление я вложил много сил: дни поиска того, как проверки отличают антидетект от настоящего Chrome, и десятки сборок ядра, чтобы Fury их проходил. Fury остаётся бесплатным. Если он вам помогает, поддержите его донатом любого размера. Это правда помогает выпускать обновления дальше.",
+    },
+  },
+};
+
 
 const text: Record<Lang, {
   title: string;
@@ -109,7 +145,7 @@ const text: Record<Lang, {
   },
 };
 
-export function DonateBanner({ onClose }: { onClose: () => void }) {
+export function DonateBanner({ version, onClose }: { version?: string; onClose: () => void }) {
   const { resolved } = useI18n();
   // English first, as written; an interface already in Russian or Ukrainian
   // opens on the Russian text instead of making its reader press for it.
@@ -119,6 +155,7 @@ export function DonateBanner({ onClose }: { onClose: () => void }) {
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const s = text[lang];
+  const release = version ? RELEASES[version]?.[lang] : undefined;
 
   const copy = async () => {
     try {
@@ -142,7 +179,7 @@ export function DonateBanner({ onClose }: { onClose: () => void }) {
   return (
     <div className="notice donateBanner" role="status" lang={lang}>
       <div className="donateHead">
-        <strong>{s.title}</strong>
+        <strong>{release ? release.title : s.title}</strong>
         <div className="row">
           <button className="ghost" onClick={() => setLang(lang === "en" ? "ru" : "en")}>
             {s.other}
@@ -152,14 +189,27 @@ export function DonateBanner({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
-      <p>{s.lead}</p>
-      <ul>
-        {s.costs.map((c) => (
-          <li key={c}>{c}</li>
-        ))}
-      </ul>
-      <p>{s.count}</p>
-      <p>{s.ask}</p>
+      {release ? (
+        <>
+          <ul>
+            {release.changes.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+          <p>{release.ask}</p>
+        </>
+      ) : (
+        <>
+          <p>{s.lead}</p>
+          <ul>
+            {s.costs.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+          <p>{s.count}</p>
+          <p>{s.ask}</p>
+        </>
+      )}
       <div className="row" style={{ flexWrap: "wrap" }}>
         <span className="muted">USDT (TRC20):</span>
         <code className="mono" ref={code} style={{ userSelect: "all", wordBreak: "break-all" }}>

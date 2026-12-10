@@ -1215,7 +1215,7 @@ export function App() {
           </div>
         )}
 
-        {donate && <DonateBanner onClose={() => setDonate(false)} />}
+        {donate && <DonateBanner version={shell?.version} onClose={() => setDonate(false)} />}
 
         {/* A newer Fury. The check used to sit behind a button on the About
             screen, so nobody saw a release unless they went looking: the
