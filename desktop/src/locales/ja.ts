@@ -79,7 +79,7 @@ export const ja: Record<Key, string> = {
   "app.coreWhat081": "新しいビルドで、グラフィックカードを搭載した Windows PC の canvas ノイズを修正しました。BrowserScan で Canvas Tampering と表示されなくなります。",
   "app.coreWhat083": "新しいビルドでは、ページが時刻を読むすべての場所でプロファイルのタイムゾーンが表示されます。1か所だけこのコンピューターの時計が見えており、fingerprint-scan.com はそれをボットスコアに加えていました。",
   "app.coreWhat084": "新しいビルドでは、Chrome と同じように新しいプロファイルに Google ドキュメント オフラインがインストールされ、Fury で追加した拡張機能があるプロファイルでも Chrome ウェブストアから追加した拡張機能が無効にならなくなりました。",
-  "app.coreWhat087": "新しいビルドでは、音声とキャンバスのフィンガープリントが本物の Chrome と比べるチェッカー（anti.bot、pixelscan、BrowserScan）を通過し、システムに関する問い合わせにも Chrome と同じ速さで応答します。",
+  "app.coreWhat090": "新しいビルドでは、音声とキャンバスのフィンガープリントが本物の Chrome と比べるチェッカー（anti.bot、pixelscan、BrowserScan）を通過し、システムに関する問い合わせにも Chrome と同じ速さで応答します。",
   "app.coreWhat054": "新しいビルドは、さらに 3 か所で Chrome と同じように応答します。フォント一覧を許可されたページにはプロファイルのフォントだけが見え、組み込み AI はダウンロード可能と表示され、WebRTC は空ではなくプロキシのアドレスで Chrome と同じ候補を返します。",
   "app.coreWhat0414": "新しいビルドでは、ページ内のすべてのフレームが Chrome と同じウィンドウサイズを返します。これまで埋め込みフレームは自身のサイズにウィンドウの枠を加えた値を返しており、ページ側で比較できてしまいました。",
   "app.coreWhat0412": "新しいビルドは、fingerprint.com などのチェッカーから見て、より通常の Chrome に近くなります。文字の計測値に不自然な端数が出なくなり、Chrome 標準の Google 音声が使えるようになり、WebGL の拡張機能も Chrome と同じ順序で一覧されます。",

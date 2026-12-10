@@ -592,11 +592,11 @@ pub fn core_outdated(exe: &std::path::Path) -> Option<String> {
 /// 0.8.4 rebuilds both: new profiles get Docs Offline as in Chrome, and a
 /// profile's own extensions no longer switch off its Web Store ones (0907, 0908).
 ///
-/// 0.8.7 rebuilds both: audio noise inside the compressor (0040), canvas noise
+/// 0.9.0 rebuilds both: audio noise inside the compressor (0040), canvas noise
 /// only where something platform-dependent was drawn and keyed by content
 /// (0030), navigator and screen getters read the persona once (0010, 0012,
 /// 0020). anti.bot, pixelscan and BrowserScan measured it.
-pub const CORE_BUILD: &str = "0.8.7";
+pub const CORE_BUILD: &str = "0.9.0";
 
 /// `0.2.10` as (0, 2, 10); None for anything else.
 pub fn parse_release(s: &str) -> Option<(u32, u32, u32)> {

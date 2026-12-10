@@ -51,7 +51,7 @@ function decide(version: string, now: number): boolean {
       if (!before) return false;
     }
     // A release with notes of its own is shown to everybody who updates to
-    // it: the owner asked for 0.8.7's changes to be read in the application
+    // it: the owner asked for 0.9.0's changes to be read in the application
     // itself, with a request written for that release (10.12.2026). The two
     // weeks still apply to the general request, and are counted from here.
     const last = Number(localStorage.getItem(SHOWN) ?? 0);
@@ -69,9 +69,9 @@ function decide(version: string, now: number): boolean {
 type Release = Record<Lang, { title: string; changes: string[]; ask: string }>;
 
 const RELEASES: Record<string, Release> = {
-  "0.8.7": {
+  "0.9.0": {
     en: {
-      title: "What's new in Fury 0.8.7",
+      title: "What's new in Fury 0.9.0",
       changes: [
         "Audio: checkers such as anti.bot no longer see that the audio fingerprint is altered. Each profile keeps its own.",
         "Canvas: noise only where real computers draw differently (text, curves). Solid shapes, copies and patterns come out exactly as in Chrome. pixelscan says \"No masking detected\", BrowserScan gives 100%.",
@@ -82,7 +82,7 @@ const RELEASES: Record<string, Release> = {
       ask: "I put a lot into this update: days of hunting down how checkers tell an antidetect from real Chrome, and dozens of core builds to make Fury pass them. Fury stays free. If it helps you, please support it with a donation of any size. It really does keep the updates coming.",
     },
     ru: {
-      title: "Что нового в Fury 0.8.7",
+      title: "Что нового в Fury 0.9.0",
       changes: [
         "Звук: проверки вроде anti.bot больше не видят, что звуковой отпечаток изменён. У каждого профиля он по-прежнему свой.",
         "Canvas: шум только там, где настоящие компьютеры рисуют по-разному (текст, линии). Простые фигуры, копии и узоры выходят точь-в-точь как в Chrome. pixelscan пишет «No masking detected», BrowserScan даёт 100%.",

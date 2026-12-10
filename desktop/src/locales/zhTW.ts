@@ -78,7 +78,7 @@ export const zhTW: Record<Key, string> = {
   "app.coreWhat081": "新核心修正了 Windows 獨立顯示卡電腦上的 canvas 雜訊：BrowserScan 不再於這些電腦上回報 Canvas Tampering。",
   "app.coreWhat083": "新核心在網頁讀取時間的每個地方都顯示設定檔的時區：先前有一處仍顯示這台電腦的時鐘，fingerprint-scan.com 會將其計入機器人分數。",
   "app.coreWhat084": "新核心會像 Chrome 一樣在新設定檔中安裝 Google 文件離線版，並且在同時含有於 Fury 中新增之擴充功能的設定檔裡，不再停用從 Chrome 線上應用程式商店新增的擴充功能。",
-  "app.coreWhat087": "新核心的音訊與畫布指紋可通過與真實 Chrome 比對的檢測（anti.bot、pixelscan、BrowserScan），回答系統資訊的速度也與 Chrome 相同。",
+  "app.coreWhat090": "新核心的音訊與畫布指紋可通過與真實 Chrome 比對的檢測（anti.bot、pixelscan、BrowserScan），回答系統資訊的速度也與 Chrome 相同。",
   "app.coreWhat054": "新核心在另外三處與 Chrome 表現一致：獲准列出本機字型的網頁只會看到環境所顯示的字型，內建 AI 顯示為可下載，WebRTC 會顯示 Chrome 常見的候選位址並使用代理的位址，而不是空白。",
   "app.coreWhat0414": "新核心中，網頁的每個框架都會回報相同的視窗尺寸，與 Chrome 一致。以往嵌入的框架會回報自身尺寸加上視窗邊框，網頁可以據此比對。",
   "app.coreWhat0412": "在 fingerprint.com 等檢測工具看來，新核心更像一般的 Chrome：文字量測不再帶有露出破綻的小數，具備 Chrome 自帶的 Google 語音，WebGL 也依照 Chrome 的順序列出擴充項目。",
