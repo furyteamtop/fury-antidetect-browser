@@ -393,6 +393,11 @@ impl Store {
             // Machine fields set by hand, as one JSON object. '{}' is "as the
             // persona has it", which is every profile made before this.
             "ALTER TABLE profiles ADD COLUMN overrides TEXT NOT NULL DEFAULT '{}'",
+            // The key a local profile's cookies are under, when they are under
+            // one of its own rather than this machine's: a profile that came in
+            // from a project export (#67). Sealed by the vault. NULL for every
+            // other local profile, which keeps using the machine's key.
+            "ALTER TABLE profiles ADD COLUMN cookie_key TEXT",
         ] {
             let _ = sqlx::query(stmt).execute(&self.pool).await;
         }
@@ -773,6 +778,42 @@ impl Store {
         .bind(proxy_id)
         .execute(&self.pool)
         .await?;
+        Ok(())
+    }
+
+    /// The cookie key of a local profile that has one of its own (#67).
+    ///
+    /// `Ok(None)` is the usual answer: the profile's cookies are under this
+    /// machine's key. An error is a key that is there and will not open -- a
+    /// refused keychain -- and the caller must not launch on it: a browser
+    /// started without the key deletes every cookie it cannot read.
+    pub async fn local_cookie_key(&self, id: &str) -> anyhow::Result<Option<[u8; 32]>> {
+        let stored: Option<String> =
+            sqlx::query_scalar("SELECT cookie_key FROM profiles WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?
+                .flatten();
+        let Some(stored) = stored.filter(|v| !v.is_empty()) else {
+            return Ok(None);
+        };
+        if !self.vault.opens(&stored) {
+            anyhow::bail!(
+                "this profile's cookie key is sealed in the credential store, which did not \
+                 open. Opening the profile without it would make the browser delete its cookies"
+            );
+        }
+        crate::bundle::unhex(&self.vault.open_value(&stored))
+            .map(Some)
+            .ok_or_else(|| anyhow::anyhow!("this profile's cookie key is damaged"))
+    }
+
+    pub async fn set_local_cookie_key(&self, id: &str, key: &[u8; 32]) -> anyhow::Result<()> {
+        sqlx::query("UPDATE profiles SET cookie_key = ? WHERE id = ?")
+            .bind(self.vault.seal(&crate::bundle::hex(key)))
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 

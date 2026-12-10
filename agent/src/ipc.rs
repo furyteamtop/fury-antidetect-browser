@@ -2516,9 +2516,20 @@ impl Agent {
                     }
                 }
 
-                let bytes = crate::transfer::export_project(
-                    &self.store, &id, &dest, &passphrase, with_data, paths::profile_dir,
-                )
+                let core_for = |p: &Profile| -> anyhow::Result<(std::path::PathBuf, serde_json::Value, String)> {
+                    let (config, ui_locale) = quiet_config(p)?;
+                    let binary = self.core().ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "the cookies have to be converted before they can leave this \
+                             machine, and that needs the browser, which is not installed. \
+                             Download it and export again"
+                        )
+                    })?;
+                    Ok((binary, config, ui_locale))
+                };
+                let bytes = Box::pin(crate::transfer::export_project(
+                    &self.store, &id, &dest, &passphrase, with_data, paths::profile_dir, &core_for,
+                ))
                 .await?;
                 Ok(json!({ "path": dest.display().to_string(), "bytes": bytes }))
             }
@@ -2706,8 +2717,15 @@ impl Agent {
                 // that stays here intact can be sent tomorrow, and one that
                 // arrived signed out has already been saved that way.
                 let dir = paths::profile_dir(&id);
+                // A profile imported from a project export keeps its cookies
+                // under a key of its own (#67). Those rows are not machine-bound,
+                // but the team's browser cannot read them either.
+                let own_key = self.store.local_cookie_key(&id).await?;
                 let rekeyed = match crate::rekey::jar(&dir) {
-                    Some(jar) if crate::rekey::census(&dir.join(&jar)).await?.machine_bound > 0 => {
+                    Some(jar)
+                        if own_key.is_some()
+                            || crate::rekey::census(&dir.join(&jar)).await?.machine_bound > 0 =>
+                    {
                         let profile = self
                             .store
                             .profile(&id)
@@ -2726,11 +2744,12 @@ impl Agent {
                             config: &config,
                             ui_locale: &ui_locale,
                         };
-                        crate::rekey::rekey(
+                        Box::pin(crate::rekey::rekey_from(
                             &dir,
                             &core,
+                            own_key,
                             fury_shared::keys::os_crypt_key(&key, &remote_id),
-                        )
+                        ))
                         .await
                         .map_err(|e| {
                             anyhow::anyhow!(
@@ -3421,10 +3440,18 @@ impl Agent {
         // be caught HERE, before the browser sees the directory, because after
         // that the damage is done and saved. Refusing to launch is the only
         // answer that leaves the data intact.
-        let os_crypt_key = team.as_ref().map(|t| {
-            t.cookie_key
-                .unwrap_or_else(|| fury_shared::keys::os_crypt_key(&t.profile_key, &profile.id))
-        });
+        let os_crypt_key = match team.as_ref() {
+            Some(t) => Some(
+                t.cookie_key
+                    .unwrap_or_else(|| fury_shared::keys::os_crypt_key(&t.profile_key, &profile.id)),
+            ),
+            // A local profile with a key of its own: one that came in from a
+            // project export, its cookies moved off the other machine's key on
+            // the way out (#67). An error here -- the key is stored and will
+            // not open -- refuses the launch, for the reason the guard below
+            // gives.
+            None => self.store.local_cookie_key(&profile.id).await?,
+        };
         let key_marker = dir.join("Fury Key Id");
         if let Some(key) = os_crypt_key.as_ref() {
             let want = fury_shared::keys::key_fingerprint(key);
@@ -3690,12 +3717,27 @@ impl Agent {
         // to implement rather than a `#[cfg(unix)]` one of them can skip.
         let asked = fury_platform::ask_to_close(&entry.child);
         let close_started = std::time::Instant::now();
+        // A WM_CLOSE needs a window to go to. Started from Session 0 or over
+        // SSH there is none this process can see, `asked` comes back false,
+        // and the wait below used to end in a kill that lost the cookie jar
+        // (#68). A profile opened with a debugging endpoint can still be asked
+        // over CDP: Browser.close is the same orderly exit, jar written. Also
+        // tried halfway through the wait when the window was asked and the
+        // browser did not go. Boxed: a websocket handshake inlined into
+        // stop()'s future overflowed the test thread's stack.
+        let mut cdp_asked = false;
+        if !asked {
+            cdp_asked = Box::pin(close_over_cdp(entry.ws_endpoint.as_deref())).await;
+        }
         // Bounded: a browser that will not close must not hold the UI.
         let mut exited = false;
-        for _ in 0..50 {
+        for round in 0..50 {
             if entry.child.try_wait()?.is_some() {
                 exited = true;
                 break;
+            }
+            if round == 25 && !cdp_asked {
+                cdp_asked = Box::pin(close_over_cdp(entry.ws_endpoint.as_deref())).await;
             }
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         }
@@ -3704,11 +3746,12 @@ impl Agent {
         // report that needs this line to be explained rather than guessed at.
         let close_ms = close_started.elapsed().as_millis() as u64;
         if exited {
-            tracing::info!(profile = %profile_id, asked, close_ms, "browser closed");
+            tracing::info!(profile = %profile_id, asked, cdp_asked, close_ms, "browser closed");
         } else {
             tracing::warn!(
                 profile = %profile_id,
                 asked,
+                cdp_asked,
                 close_ms,
                 "the browser did not close when asked and was killed; what it had not written yet is lost"
             );
@@ -3864,6 +3907,31 @@ fn quiet_config(profile: &Profile) -> anyhow::Result<(serde_json::Value, String)
 /// Polled rather than waited on once: the file appears a moment after the
 /// process does, and how long that takes depends on whether the profile
 /// directory is cold.
+/// Ask a browser to quit over its debugging endpoint. True when the command
+/// went out; the reply may never come, because the browser is closing the very
+/// socket it would arrive on, so it is not waited for long. Bounded throughout:
+/// stop() must not hang on a browser that also stopped answering CDP.
+async fn close_over_cdp(ws_endpoint: Option<&str>) -> bool {
+    let Some(ws) = ws_endpoint else { return false };
+    let attempt = async {
+        let mut cdp = crate::cookies::Cdp::connect(ws).await?;
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            cdp.call("Browser.close", serde_json::json!({})),
+        )
+        .await;
+        anyhow::Ok(())
+    };
+    match tokio::time::timeout(std::time::Duration::from_secs(3), attempt).await {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            tracing::debug!(error = %e, "Browser.close over CDP could not be sent");
+            false
+        }
+        Err(_) => false,
+    }
+}
+
 pub(crate) async fn devtools_endpoint(profile_dir: &std::path::Path) -> Option<(u16, String)> {
     let path = profile_dir.join("DevToolsActivePort");
     // Twenty seconds, because that is what a cold start costs: a fresh profile

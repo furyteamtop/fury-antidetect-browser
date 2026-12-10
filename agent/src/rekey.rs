@@ -256,37 +256,7 @@ pub async fn rekey(profile_dir: &Path, core: &Core<'_>, key: [u8; 32]) -> anyhow
     let browser = Browser::start(core, &dir, Some(key)).await?;
     let exchange = async {
         let cookies = crate::cookies::export(&browser.ws).await?;
-        let prepared = crate::cookies::prepare(&cookies)?;
-        let mut cdp = crate::cookies::Cdp::connect(&browser.ws).await?;
-        // Cleared first, so that every row is written anew. Setting a cookie
-        // over an identical one is allowed to be a no-op.
-        cdp.call("Storage.clearCookies", serde_json::json!({})).await?;
-        let mut refused = 0usize;
-        // One batch when it goes; one by one when it does not, because a batch
-        // fails whole and a single cookie the browser dislikes must not cost
-        // the other four hundred.
-        if !prepared.is_empty()
-            && cdp
-                .call("Storage.setCookies", serde_json::json!({ "cookies": prepared }))
-                .await
-                .is_err()
-        {
-            cdp.call("Storage.clearCookies", serde_json::json!({})).await?;
-            for cookie in &prepared {
-                if let Err(e) = cdp
-                    .call("Storage.setCookies", serde_json::json!({ "cookies": [cookie] }))
-                    .await
-                {
-                    refused += 1;
-                    tracing::warn!(
-                        domain = cookie.get("domain").and_then(|v| v.as_str()).unwrap_or(""),
-                        name = cookie.get("name").and_then(|v| v.as_str()).unwrap_or(""),
-                        error = %e,
-                        "a cookie did not move to the profile's key"
-                    );
-                }
-            }
-        }
+        let refused = put_back(&browser.ws, &cookies).await?;
         anyhow::Ok((cookies.len(), refused))
     }
     .await;
@@ -295,6 +265,18 @@ pub async fn rekey(profile_dir: &Path, core: &Core<'_>, key: [u8; 32]) -> anyhow
     let (read, refused) = exchange?;
     closed?;
 
+    finish(scratch, copy, key, before, read, refused).await.map(Some)
+}
+
+/// Check what came out, and hand it over with the key's fingerprint beside it.
+async fn finish(
+    scratch: Scratch,
+    copy: PathBuf,
+    key: [u8; 32],
+    before: Census,
+    read: usize,
+    refused: usize,
+) -> anyhow::Result<Rekeyed> {
     let after = census(&copy).await?;
     if after.machine_bound > 0 {
         anyhow::bail!(
@@ -321,7 +303,109 @@ pub async fn rekey(profile_dir: &Path, core: &Core<'_>, key: [u8; 32]) -> anyhow
         rows_after = after.rows,
         "moved the cookie jar onto the profile's key"
     );
-    Ok(Some(Rekeyed { _scratch: scratch, jar: copy, marker, read, refused }))
+    Ok(Rekeyed { _scratch: scratch, jar: copy, marker, read, refused })
+}
+
+/// Set cookies read out of one jar into the browser at `ws`, after clearing
+/// it. Returns how many it refused.
+async fn put_back(ws: &str, cookies: &[serde_json::Value]) -> anyhow::Result<usize> {
+    let prepared = crate::cookies::prepare(cookies)?;
+    let mut cdp = crate::cookies::Cdp::connect(ws).await?;
+    // Cleared first, so that every row is written anew. Setting a cookie
+    // over an identical one is allowed to be a no-op.
+    cdp.call("Storage.clearCookies", serde_json::json!({})).await?;
+    let mut refused = 0usize;
+    // One batch when it goes; one by one when it does not, because a batch
+    // fails whole and a single cookie the browser dislikes must not cost
+    // the other four hundred.
+    if !prepared.is_empty()
+        && cdp
+            .call("Storage.setCookies", serde_json::json!({ "cookies": prepared }))
+            .await
+            .is_err()
+    {
+        cdp.call("Storage.clearCookies", serde_json::json!({})).await?;
+        for cookie in &prepared {
+            if let Err(e) = cdp
+                .call("Storage.setCookies", serde_json::json!({ "cookies": [cookie] }))
+                .await
+            {
+                refused += 1;
+                tracing::warn!(
+                    domain = cookie.get("domain").and_then(|v| v.as_str()).unwrap_or(""),
+                    name = cookie.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                    error = %e,
+                    "a cookie did not move to the profile's key"
+                );
+            }
+        }
+    }
+    Ok(refused)
+}
+
+/// `rekey`, for a jar that may already be under a key of its own.
+///
+/// A local profile that came in from a project export has its cookies under
+/// its own key (`from`, #67), not this machine's. One browser cannot read
+/// under one key and write under another, so when the two differ this takes
+/// two: the first, given `from`, reads every cookie out of a copy; the second,
+/// given `key`, starts on an empty jar and has them set into it. Rows still
+/// under this machine's key are read by the first browser as well, which
+/// always has the machine's key.
+///
+/// With no `from`, or `from` equal to `key`, this is `rekey`.
+pub async fn rekey_from(
+    profile_dir: &Path,
+    core: &Core<'_>,
+    from: Option<[u8; 32]>,
+    key: [u8; 32],
+) -> anyhow::Result<Option<Rekeyed>> {
+    let from = match from {
+        Some(f) if f != key => f,
+        _ => return rekey(profile_dir, core, key).await,
+    };
+    let Some(rel) = jar(profile_dir) else {
+        return Ok(None);
+    };
+    let before = census(&profile_dir.join(&rel)).await?;
+    if before.rows == 0 {
+        return Ok(None);
+    }
+
+    let scratch = Scratch::new()?;
+    let source = scratch.0.join("from");
+    let copy = source.join(&rel);
+    std::fs::create_dir_all(copy.parent().expect("a jar path has a parent"))?;
+    std::fs::copy(profile_dir.join(&rel), &copy)?;
+    let local_state = profile_dir.join("Local State");
+    if local_state.is_file() {
+        std::fs::copy(&local_state, source.join("Local State"))?;
+    }
+    not_new(&source)?;
+
+    let reader = Browser::start(core, &source, Some(from)).await?;
+    let cookies = crate::cookies::export(&reader.ws).await;
+    let closed = reader.close().await;
+    let cookies = cookies?;
+    closed?;
+
+    let target = scratch.0.join("profile");
+    not_new(&target)?;
+    let writer = Browser::start(core, &target, Some(key)).await?;
+    let refused = put_back(&writer.ws, &cookies).await;
+    let closed = writer.close().await;
+    let refused = refused?;
+    closed?;
+
+    let written = jar(&target)
+        .map(|rel| target.join(rel))
+        .ok_or_else(|| anyhow::anyhow!("the browser wrote no cookie jar"))?;
+    // Moved to where the profile keeps its jar, so `swaps` replaces the right
+    // file whichever of the two places this profile uses.
+    let placed = scratch.0.join("placed").join(&rel);
+    std::fs::create_dir_all(placed.parent().expect("a jar path has a parent"))?;
+    std::fs::copy(&written, &placed)?;
+    finish(scratch, placed, key, before, cookies.len(), refused).await.map(Some)
 }
 
 impl Rekeyed {

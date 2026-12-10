@@ -52,7 +52,20 @@ pub struct Manifest {
     pub proxies: Vec<Proxy>,
     /// Whether browser data rode along, so the import can say what it restored.
     pub with_data: bool,
+    /// Old profile id to the hex key its cookies were moved onto for the trip
+    /// (#67). Left as they were, the rows are under the exporting machine's
+    /// key -- DPAPI, the keychain -- and the importing browser deletes what it
+    /// cannot read. Inside the sealed archive, so as safe as the cookies are.
+    /// Absent in files from before this: those import as they always did.
+    #[serde(default)]
+    pub cookie_keys: std::collections::HashMap<String, String>,
 }
+
+/// What it takes to start the browser for one profile: the core, and the
+/// config and UI locale it accepts. Needed only when a profile's cookies have
+/// to be moved off this machine's key.
+pub type CoreFor<'a> =
+    dyn Fn(&Profile) -> anyhow::Result<(PathBuf, serde_json::Value, String)> + Send + Sync + 'a;
 
 /// Write a project to `dest`.
 pub async fn export_project(
@@ -62,6 +75,7 @@ pub async fn export_project(
     passphrase: &str,
     with_data: bool,
     profile_dir: impl Fn(&str) -> PathBuf,
+    core_for: &CoreFor<'_>,
 ) -> anyhow::Result<u64> {
     if passphrase.chars().count() < 8 {
         anyhow::bail!("the passphrase must be at least 8 characters — this file holds live accounts");
@@ -90,12 +104,51 @@ pub async fn export_project(
             .collect()
     };
 
+    // The cookies first, as for a team upload (rekey.rs): each jar goes out
+    // under a key that travels with it, never under this machine's. The
+    // profile on disk is not touched; the moved jar is packed in its place.
+    // Refused rather than sent anyway: an export that arrives logged out has
+    // already lost the accounts on the other side.
+    let mut cookie_keys = std::collections::HashMap::new();
+    let mut moved: Vec<(String, Option<crate::rekey::Rekeyed>, Vec<crate::bundle::Swap>)> = Vec::new();
+    if with_data {
+        for profile in &profiles {
+            let dir = profile_dir(&profile.id);
+            let Some(jar) = crate::rekey::jar(&dir) else { continue };
+            let own = store.local_cookie_key(&profile.id).await?;
+            let key = own.unwrap_or_else(rand::random);
+            let rekeyed = if crate::rekey::census(&dir.join(&jar)).await?.machine_bound > 0 {
+                let (binary, config, ui_locale) = core_for(profile)?;
+                let core = crate::rekey::Core { binary: &binary, config: &config, ui_locale: &ui_locale };
+                Box::pin(crate::rekey::rekey(&dir, &core, key)).await.map_err(|e| {
+                    anyhow::anyhow!(
+                        "the project was not exported: the cookies of \"{}\" could not be moved \
+                         off this machine's key ({e:#}). Nothing was changed here",
+                        profile.name
+                    )
+                })?
+            } else {
+                None
+            };
+            let swaps = match &rekeyed {
+                Some(r) => r.swaps(&dir),
+                // Nothing to move: the jar is already under `key`, or holds no
+                // encrypted row. The marker still goes, so the other side's
+                // launch guard knows which key the jar expects.
+                None => Vec::new(),
+            };
+            cookie_keys.insert(profile.id.clone(), crate::bundle::hex(&key));
+            moved.push((profile.id.clone(), rekeyed, swaps));
+        }
+    }
+
     let manifest = Manifest {
         project_name: project.name,
         exported_at: now(),
         profiles: profiles.clone(),
         proxies: used,
         with_data,
+        cookie_keys,
     };
 
     // tar in memory, then gzip, then seal. Small enough to hold: without
@@ -108,11 +161,35 @@ pub async fn export_project(
     if with_data {
         for profile in &profiles {
             let dir = profile_dir(&profile.id);
-            if dir.exists() {
-                archive.append_dir_all(format!("data/{}", profile.id), &dir)?;
+            if !dir.exists() {
+                continue;
+            }
+            let prefix = PathBuf::from("data").join(&profile.id);
+            let swaps = moved
+                .iter()
+                .find(|(id, _, _)| *id == profile.id)
+                .map(|(_, _, s)| s.as_slice())
+                .unwrap_or(&[]);
+            append_tree(&mut archive, &dir, &dir, &prefix, swaps)?;
+            for swap in swaps {
+                if let Some(from) = &swap.from {
+                    let mut file = std::fs::File::open(from)?;
+                    archive.append_file(prefix.join(&swap.path), &mut file)?;
+                }
+            }
+            if let Some(hex) = manifest.cookie_keys.get(&profile.id) {
+                if !swaps.iter().any(|s| s.path == Path::new(crate::rekey::KEY_MARKER)) {
+                    let key = crate::bundle::unhex(hex).expect("written above");
+                    append_bytes(
+                        &mut archive,
+                        &prefix.join(crate::rekey::KEY_MARKER).to_string_lossy(),
+                        fury_shared::keys::key_fingerprint(&key).as_bytes(),
+                    )?;
+                }
             }
         }
     }
+    drop(moved);
     let tar_bytes = archive.into_inner()?;
 
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -239,10 +316,21 @@ pub async fn import_project(
                 ..x.clone()
             })
         });
+        // `proxy_id` is what `upsert_profile` writes, ahead of `proxy`, and
+        // the manifest carries the source machine's id there. Left as it came,
+        // the insert points at a proxy this machine never had and SQLite
+        // refuses it (#66). The same test on one store could not see this:
+        // the old id still existed there.
+        fresh.proxy_id = fresh.proxy.as_ref().map(|x| x.id.clone());
         // The seed rides along deliberately: a profile that comes back with a
         // different fingerprint is a different machine, and the account it
         // holds would notice.
         let new_id = store.upsert_profile(&fresh).await?;
+        if let Some(key) = manifest.cookie_keys.get(&profile.id) {
+            let key = crate::bundle::unhex(key)
+                .ok_or_else(|| anyhow::anyhow!("the archive holds a damaged cookie key"))?;
+            store.set_local_cookie_key(&new_id, &key).await?;
+        }
         ids.insert(profile.id.clone(), new_id);
     }
 
@@ -300,6 +388,33 @@ fn derive_key(passphrase: &str, salt: &[u8], version: Version) -> anyhow::Result
 enum Version {
     V1,
     V2,
+}
+
+/// A profile directory into the archive under `prefix`, everything as it is
+/// on disk except what `swaps` names: those are left out here and added from
+/// where they were rewritten by the caller. The key marker is always left out,
+/// because the caller writes the one for the key the jar now has.
+fn append_tree<W: Write>(
+    archive: &mut tar::Builder<W>,
+    root: &Path,
+    dir: &Path,
+    prefix: &Path,
+    swaps: &[crate::bundle::Swap],
+) -> anyhow::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            append_tree(archive, root, &path, prefix, swaps)?;
+        } else if path.is_file() {
+            let rel = path.strip_prefix(root)?;
+            if rel == Path::new(crate::rekey::KEY_MARKER) || swaps.iter().any(|s| s.path == rel) {
+                continue;
+            }
+            let mut file = std::fs::File::open(&path)?;
+            archive.append_file(prefix.join(rel), &mut file)?;
+        }
+    }
+    Ok(())
 }
 
 fn append_bytes<W: Write>(
@@ -382,6 +497,98 @@ mod tests {
         (Store::open_for_tests(&dir.join("t.db")).await.unwrap(), dir)
     }
 
+    /// For exports that must not need the browser: reaching for it fails the test.
+    fn no_core(_: &Profile) -> anyhow::Result<(PathBuf, serde_json::Value, String)> {
+        anyhow::bail!("no core in tests")
+    }
+
+    async fn jar_with(profile_dir: &Path, values: &[&[u8]]) {
+        use sqlx::ConnectOptions;
+        let path = profile_dir.join("Default/Network/Cookies");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut db = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true)
+            .connect()
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB)")
+            .execute(&mut db)
+            .await
+            .unwrap();
+        for v in values {
+            sqlx::query("INSERT INTO cookies VALUES ('.example.com', 'n', '', ?1)")
+                .bind(*v)
+                .execute(&mut db)
+                .await
+                .unwrap();
+        }
+        use sqlx::Connection;
+        db.close().await.unwrap();
+    }
+
+    /// #67: a profile whose cookies are under a key of its own takes that key
+    /// with it, and the other machine opens it with that key. No browser is
+    /// needed, because no row is under this machine's key.
+    #[tokio::test]
+    async fn a_profiles_own_cookie_key_travels_with_it() {
+        let (s, dir) = store().await;
+        let project = s.default_project().await.unwrap();
+        let id = s.upsert_profile(&profile(&project, "a")).await.unwrap();
+        let key = [9u8; 32];
+        s.set_local_cookie_key(&id, &key).await.unwrap();
+        let root = dir.join("src");
+        let from = root.clone();
+        let src_dir = move |pid: &str| from.join(pid);
+        jar_with(&src_dir(&id), &[b"f10\x01\x02"]).await;
+        // A stale marker on disk must not travel instead of the real one.
+        std::fs::write(src_dir(&id).join(crate::rekey::KEY_MARKER), "stale").unwrap();
+
+        let out = dir.join("x.fury");
+        export_project(&s, &project, &out, "correct horse battery", true, src_dir, &no_core)
+            .await
+            .unwrap();
+
+        let other_dir = crate::tmp::TempDir::new("y");
+        let other = Store::open_for_tests(&other_dir.join("t.db")).await.unwrap();
+        let to = other_dir.join("profiles");
+        let dst = move |pid: &str| to.join(pid);
+        let (new_project, _) = import_project(&other, &out, "correct horse battery", dst.clone())
+            .await
+            .unwrap();
+        let new_id = other.profiles(Some(&new_project)).await.unwrap()[0].id.clone();
+        assert_eq!(other.local_cookie_key(&new_id).await.unwrap(), Some(key));
+        assert_eq!(
+            std::fs::read_to_string(dst(&new_id).join(crate::rekey::KEY_MARKER)).unwrap(),
+            fury_shared::keys::key_fingerprint(&key)
+        );
+        assert!(dst(&new_id).join("Default/Network/Cookies").is_file());
+    }
+
+    /// Rows under this machine's key have to be moved by the browser. Without
+    /// one the export is refused, not written with cookies the other side
+    /// would delete.
+    #[tokio::test]
+    async fn machine_bound_cookies_are_not_exported_as_they_are() {
+        let (s, dir) = store().await;
+        let project = s.default_project().await.unwrap();
+        let id = s.upsert_profile(&profile(&project, "a")).await.unwrap();
+        let root = dir.join("src");
+        let src_dir = move |pid: &str| root.join(pid);
+        jar_with(&src_dir(&id), &[b"v10\x01\x02"]).await;
+        let out = dir.join("x.fury");
+        let err = export_project(&s, &project, &out, "correct horse battery", true, src_dir, &no_core)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("no core in tests"), "{err:#}");
+        assert!(!out.exists());
+        // And without browser data nothing needs moving.
+        let none = |_: &str| PathBuf::from("/nonexistent");
+        export_project(&s, &project, &out, "correct horse battery", false, none, &no_core)
+            .await
+            .unwrap();
+    }
+
     fn profile(project: &str, name: &str) -> Profile {
         Profile {
             id: String::new(),
@@ -454,7 +661,7 @@ mod tests {
         std::fs::write(profile_dir(&id).join("Cookies"), b"warm").unwrap();
 
         let out = dir.join("export.fury");
-        export_project(&s, &project, &out, "correct horse battery", true, profile_dir.clone())
+        export_project(&s, &project, &out, "correct horse battery", true, profile_dir.clone(), &no_core)
             .await
             .unwrap();
 
@@ -485,6 +692,52 @@ mod tests {
         );
     }
 
+    /// #66: the other machine has none of the source's proxies. Imported into
+    /// the same store, the old proxy id still resolved and hid the bug.
+    #[tokio::test]
+    async fn a_profile_with_a_proxy_imports_on_a_machine_that_never_had_it() {
+        let (s, dir) = store().await;
+        let project = s.default_project().await.unwrap();
+        let proxy_id = s
+            .upsert_proxy(&Proxy {
+                id: String::new(),
+                name: "eu".into(),
+                kind: "socks5".into(),
+                host: "exit.example".into(),
+                port: 1080,
+                username: None,
+                password: None,
+                last_country: None,
+                last_ip: None,
+                last_timezone: None,
+                last_location: None,
+                rotate_url: None,
+                checker_url: None,
+            })
+            .await
+            .unwrap();
+        let mut p = profile(&project, "Shop DE");
+        p.proxy_id = Some(proxy_id.clone());
+        s.upsert_profile(&p).await.unwrap();
+
+        let nowhere = |_: &str| dir.join("nope");
+        let out = dir.join("x.fury");
+        export_project(&s, &project, &out, "correct horse battery", false, nowhere, &no_core)
+            .await
+            .unwrap();
+
+        let other_dir = crate::tmp::TempDir::new("y");
+        let other = Store::open_for_tests(&other_dir.join("t.db")).await.unwrap();
+        let (new_project, count) = import_project(&other, &out, "correct horse battery", nowhere)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+        let restored = other.profiles(Some(&new_project)).await.unwrap();
+        let px = restored[0].proxy.as_ref().expect("proxy did not survive");
+        assert_eq!(px.host, "exit.example");
+        assert_ne!(px.id, proxy_id, "the source machine's proxy id came along");
+    }
+
     #[test]
     fn a_file_written_before_the_kdf_was_strengthened_still_opens() {
         // V1 used Argon2::default() — 19 MiB, two passes — over a phrase a
@@ -505,7 +758,7 @@ mod tests {
         let out = dir.join("x.fury");
         let nowhere = |_: &str| dir.join("nope");
 
-        export_project(&s, &project, &out, "the right one", false, nowhere)
+        export_project(&s, &project, &out, "the right one", false, nowhere, &no_core)
             .await
             .unwrap();
         let err = import_project(&s, &out, "the wrong one", nowhere)
@@ -521,7 +774,7 @@ mod tests {
         s.upsert_profile(&profile(&project, "a")).await.unwrap();
         let out = dir.join("x.fury");
         let nowhere = |_: &str| dir.join("nope");
-        export_project(&s, &project, &out, "a good passphrase", false, nowhere)
+        export_project(&s, &project, &out, "a good passphrase", false, nowhere, &no_core)
             .await
             .unwrap();
 
@@ -541,7 +794,7 @@ mod tests {
         let project = s.default_project().await.unwrap();
         let out = dir.join("short.fury");
         let nowhere = |_: &str| dir.join("nope");
-        assert!(export_project(&s, &project, &out, "abc", false, nowhere).await.is_err());
+        assert!(export_project(&s, &project, &out, "abc", false, nowhere, &no_core).await.is_err());
         assert!(!out.exists(), "a refused export still wrote a file");
     }
 
