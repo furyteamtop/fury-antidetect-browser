@@ -22,4 +22,6 @@ SITES = [
  ("ipfighter", "https://ipfighter.com/bot-detection", 30),
  ("scrapfly", "https://scrapfly.io/web-scraping-tools/automation-detector", 30),
  ("fpscan", "https://fingerprint-scan.com/", 40),
+ # Sells itself as a checker for any antidetect browser (10.12.2026, he asked).
+ ("antibot", "https://anti.bot/", 90),
 ]

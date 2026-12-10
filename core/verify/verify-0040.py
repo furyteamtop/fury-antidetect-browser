@@ -15,6 +15,11 @@ What 0040 claims, and each part is separately checkable:
     function of (seed, channel, sample index), so a detector that renders twice
     and compares finds nothing. A value that moved between runs would be a far
     stronger signal than an unspoofed one.
+  * the noise is INSIDE the DynamicsCompressor, where machines differ, and
+    nowhere else: a graph of copies and gains renders exactly what real Chrome
+    renders, and a gain after the compressor is still exact. anti.bot checks
+    both (10.12.2026); the old perturbation of the whole rendered buffer
+    failed them.
   * the amplitude stays under 3e-5 per sample. That is about one
     least-significant bit of 16-bit audio, some eight bits above the float32
     floor: inaudible, below the noise of any real converter, and still enough
@@ -109,6 +114,39 @@ FLAT = """
 """
 
 
+# What anti.bot checks (10.12.2026), and what every real Chrome does exactly:
+# a buffer through a gain of 2 is exactly twice itself, a plain copy is the
+# input to the bit, and the same holds after a compressor: whatever the noise
+# did inside it travels on like the machine's own rounding.
+EXACT = """
+(async () => {
+  const n = 2048, ctx = new OfflineAudioContext(4, n, 44100);
+  const buf = ctx.createBuffer(1, n, 44100), d = buf.getChannelData(0);
+  let x = 12345;
+  for (let i = 0; i < n; i++) { x = (x * 1103515245 + 12345) >>> 0; d[i] = (x / 4294967296) - 0.5; }
+  const m = ctx.createChannelMerger(4);
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const g2 = ctx.createGain(); g2.gain.value = 2;
+  src.connect(m, 0, 0); src.connect(g2); g2.connect(m, 0, 1);
+  const osc = ctx.createOscillator(); osc.type = 'triangle'; osc.frequency.value = 10000;
+  const comp = ctx.createDynamicsCompressor();
+  const cg = ctx.createGain(); cg.gain.value = 2;
+  osc.connect(comp); comp.connect(m, 0, 2); comp.connect(cg); cg.connect(m, 0, 3);
+  m.connect(ctx.destination); src.start(0); osc.start(0);
+  const out = await ctx.startRendering();
+  const c = [0, 1, 2, 3].map(i => out.getChannelData(i));
+  let copyOff = 0, gainOff = 0, compGainOff = 0, compNonZero = 0;
+  for (let i = 0; i < n; i++) {
+    if (c[0][i] !== d[i]) copyOff++;
+    if (c[1][i] !== Math.fround(2 * d[i])) gainOff++;
+    if (c[3][i] !== Math.fround(2 * c[2][i])) compGainOff++;
+    if (c[2][i] !== 0) compNonZero++;
+  }
+  return JSON.stringify({copyOff, gainOff, compGainOff, compNonZero});
+})()
+"""
+
+
 def main():
     claims = Claims("0040 — audio", CORE)
 
@@ -125,6 +163,17 @@ def main():
                      f"than no noise at all ({a['one']['sum']} twice)")
         claims.check(a["one"]["first"] == a["two"]["first"],
                      "and the individual samples match too, not just their sum")
+
+        exact = json.loads(s.js(EXACT))
+        claims.check(exact["copyOff"] == 0 and exact["gainOff"] == 0,
+                     f"a buffer copied through the graph is the input to the bit, "
+                     f"and through a gain of 2 exactly twice it "
+                     f"({exact['copyOff']} and {exact['gainOff']} of 2048 off)")
+        claims.check(exact["compNonZero"] > 0 and exact["compGainOff"] == 0,
+                     f"after the compressor, a gain of 2 is still exactly twice "
+                     f"what the compressor put out: the noise is inside the node, "
+                     f"not laid over the result "
+                     f"({exact['compGainOff']} of {exact['compNonZero']} off)")
 
         flat = json.loads(s.js(FLAT))
         claims.check(flat["silentNonZero"] == 0,

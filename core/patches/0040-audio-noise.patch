@@ -51,90 +51,100 @@ index 1b7598ba43..64d8ac5d4b 100644
    double factor = GetOutputLatencyQuantizingFactor();
    return std::round(output_position_.hardware_output_latency / factor) * factor;
  }
-diff --git a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
-index baf8b320c6..921d3ce5ee 100644
---- a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
-+++ b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
-@@ -27,6 +27,8 @@
+diff --git a/third_party/blink/renderer/modules/webaudio/dynamics_compressor_handler.cc b/third_party/blink/renderer/modules/webaudio/dynamics_compressor_handler.cc
+index 7e3eedd835..7b0b35b1dd 100644
+--- a/third_party/blink/renderer/modules/webaudio/dynamics_compressor_handler.cc
++++ b/third_party/blink/renderer/modules/webaudio/dynamics_compressor_handler.cc
+@@ -5,6 +5,7 @@
+ #include "third_party/blink/renderer/modules/webaudio/dynamics_compressor_handler.h"
  
- #include <optional>
- 
+ #include "base/trace_event/typed_macros.h"
 +#include "components/fury/fury_config.h"
-+
- #include "base/metrics/histogram_functions.h"
- #include "base/metrics/histogram_macros.h"
- #include "base/numerics/safe_conversions.h"
-@@ -578,6 +580,73 @@ void OfflineAudioContext::OnChunkRendered() {
-   Member<AudioBuffer> rendered_buffer = pending_render_targets_.front();
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_dynamics_compressor_options.h"
+ #include "third_party/blink/renderer/modules/webaudio/audio_graph_tracer.h"
+ #include "third_party/blink/renderer/modules/webaudio/audio_node_input.h"
+@@ -91,6 +92,50 @@ void DynamicsCompressorHandler::Process(uint32_t frames_to_process) {
+   scoped_refptr<AudioBus> input_bus = Input(0).Bus();
+   dynamics_compressor_->Process(input_bus.get(), output_bus, frames_to_process);
  
-   CHECK(rendered_buffer);
-+
-+  // Patch 0040, here since 157: the buffer is handed to the page by this
-+  // promise first and, on the last chunk only, by the complete event.
-+  // Perturbing before Resolve() covers both, and every chunk of an
-+  // incremental render (OfflineAudioContextIncrementalRendering), not
-+  // just the last one FireCompletionEvent sees.
++  // Fury, patch 0040: the audio fingerprint.
 +  //
-+  // The classic audio fingerprint is an OfflineAudioContext rendering an
-+  // oscillator through a DynamicsCompressor and summing the output — the
-+  // result differs by a few ULPs between audio stacks, and every
-+  // fingerprinting library reads it.
++  // The classic probe renders an oscillator through this node and sums the
++  // output; the sum differs between machines in its last bits, because the
++  // compressor's per-sample gain goes through exp/pow/log, whose results
++  // depend on the CPU and math library. So the noise goes HERE, where the
++  // machine shows, and nowhere else.
 +  //
-+  // Perturbed once, on the finished buffer: the graph itself renders
-+  // untouched, so audio a page actually plays is unaffected.
++  // It used to be added to the whole rendered buffer of an OfflineAudioContext
++  // after the fact. That broke arithmetic every real Chrome does exactly: a
++  // buffer passed through a gain of 2 was no longer exactly twice the input, a
++  // graph of copies and gains no longer matched the bits a server computes for
++  // it, and an AudioWorklet in the graph saw different samples from the
++  // output. anti.bot (10.12.2026) checks all three and called us "FAKE AUDIO";
++  // real Chrome passes. Noise inside this node travels through whatever comes
++  // after it the way the machine's own rounding would.
 +  //
-+  // Deterministic from (seed, channel, sample index), same rule as canvas: a
-+  // detector renders the same graph twice and compares, and a value that
-+  // moves between runs is a stronger signal than one that never moves.
-+  // Amplitude is ~1e-7, far below anything audible and below the noise floor
-+  // of any real converter, but it changes the sum every library computes.
-+  if (const fury::FuryConfig* config = fury::FuryConfig::Get()) {
-+    if (std::optional<int> seed = config->GetInt("noise.audioSeed")) {
-+      const uint32_t audio_seed = static_cast<uint32_t>(*seed);
-+      for (unsigned channel = 0; channel < rendered_buffer->numberOfChannels();
-+           ++channel) {
-+        NotShared<DOMFloat32Array> data =
-+            rendered_buffer->getChannelData(channel);
-+        base::span<float> samples = data->AsSpan();
-+        // The ORIGINAL value of the previous sample; samples[i - 1] has been
-+        // perturbed by the time i is reached.
-+        float previous = 0.0f;
-+        for (size_t i = 0; i < samples.size(); ++i) {
-+          const float original = samples[i];
-+          const bool flat =
-+              original == 0.0f ||
-+              (i > 0 && original == previous) ||
-+              (i + 1 < samples.size() && original == samples[i + 1]);
-+          previous = original;
-+          // Silence and flat runs stay exact. A graph that renders nothing
-+          // — fv.pro's unconnected 0 Hz oscillator, 100 samples — comes out
-+          // as exact zeros on every machine, and so does a constant source;
-+          // noise there hides nothing and is detectable by comparing with
-+          // 0. Measured 27.09.2026: fv.pro called our audio "not real" for
-+          // exactly this and passes a real Chrome. What varies between
-+          // machines is the shape of a moving signal through the compressor,
-+          // and every sample of that is still perturbed.
-+          if (flat) {
-+            continue;
-+          }
-+          uint64_t h = audio_seed;
-+          h = (h ^ (channel * 0x9e3779b9u)) * 0x100000001b3ULL;
-+          h = (h ^ i) * 0x100000001b3ULL;
-+          h ^= h >> 29;
-+          // Sign from the hash, magnitude from the next eight bits: up to
-+          // 255 parts in ten million, so 2.55e-5 at the extreme. That is
-+          // about one least-significant bit of 16-bit audio (-92 dBFS) and
-+          // roughly eight bits above the float32 floor — inaudible, below the
-+          // noise of any real converter, and still enough to move the sum
-+          // every fingerprinting library computes. verify-0040.py measures
-+          // the largest per-sample move and holds it under 3e-5.
-+          const float delta = (h & 1) ? 1.0e-7f : -1.0e-7f;
-+          samples[i] += delta * static_cast<float>((h >> 1) & 0xff);
++  // Relative, a few units in the last place: a sample is scaled by
++  // 1 + k * 2^-21, |k| in 1..8. Zero stays zero, so silence is exact. The
++  // factor is a function of (seed, channel, absolute frame), so rendering the
++  // same graph twice, offline or live, gives the same samples.
++  if (fury_audio_seed_ && !output_bus->IsSilent()) {
++    const uint64_t first_frame = Context()->CurrentSampleFrame();
++    for (unsigned channel = 0; channel < output_bus->NumberOfChannels();
++         ++channel) {
++      base::span<float> samples =
++          output_bus->Channel(channel)->MutableSpan().first(frames_to_process);
++      for (size_t i = 0; i < samples.size(); ++i) {
++        if (samples[i] == 0.0f) {
++          continue;
 +        }
++        uint64_t h = *fury_audio_seed_;
++        h = (h ^ (channel * 0x9e3779b9u)) * 0x100000001b3ULL;
++        h = (h ^ (first_frame + i)) * 0x100000001b3ULL;
++        h ^= h >> 29;
++        h *= 0xbf58476d1ce4e5b9ULL;
++        h ^= h >> 31;
++        const int k = static_cast<int>((h >> 1) & 7) + 1;
++        const float scale = 1.0f + ((h & 1) ? k : -k) * 0x1p-21f;
++        samples[i] *= scale;
 +      }
 +    }
 +  }
 +
-   // Keep the target queued across `Resolve()` so synchronous thenable getters
-   // can enqueue more chunks without starting a duplicate render.
-   resolver->Resolve(rendered_buffer.Get());
+   reduction_.store(
+       dynamics_compressor_->ParameterValue(DynamicsCompressor::kParamReduction),
+       std::memory_order_relaxed);
+@@ -121,6 +166,11 @@ void DynamicsCompressorHandler::Initialize() {
+   AudioHandler::Initialize();
+   dynamics_compressor_ = std::make_unique<DynamicsCompressor>(
+       Context()->sampleRate(), kDefaultNumberOfOutputChannels);
++  if (const fury::FuryConfig* config = fury::FuryConfig::Get()) {
++    if (std::optional<int> seed = config->GetInt("noise.audioSeed")) {
++      fury_audio_seed_ = static_cast<uint32_t>(*seed);
++    }
++  }
+ }
+ 
+ bool DynamicsCompressorHandler::RequiresTailProcessing() const {
+diff --git a/third_party/blink/renderer/modules/webaudio/dynamics_compressor_handler.h b/third_party/blink/renderer/modules/webaudio/dynamics_compressor_handler.h
+index 0e4b3091ca..b600fde5eb 100644
+--- a/third_party/blink/renderer/modules/webaudio/dynamics_compressor_handler.h
++++ b/third_party/blink/renderer/modules/webaudio/dynamics_compressor_handler.h
+@@ -7,6 +7,7 @@
+ 
+ #include <atomic>
+ #include <memory>
++#include <optional>
+ 
+ #include "base/gtest_prod_util.h"
+ #include "third_party/blink/renderer/modules/modules_export.h"
+@@ -57,6 +58,9 @@ class MODULES_EXPORT DynamicsCompressorHandler final : public AudioHandler {
+   double LatencyTime() const override;
+ 
+   std::unique_ptr<DynamicsCompressor> dynamics_compressor_;
++  // Fury (0040): the profile's audio seed, read on the main thread when the
++  // node is created; nullopt when the core runs without a config.
++  std::optional<uint32_t> fury_audio_seed_;
+   scoped_refptr<AudioParamHandler> threshold_;
+   scoped_refptr<AudioParamHandler> knee_;
+   scoped_refptr<AudioParamHandler> ratio_;
