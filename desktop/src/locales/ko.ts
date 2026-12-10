@@ -79,6 +79,7 @@ export const ko: Record<Key, string> = {
   "app.coreWhat081": "새 빌드는 그래픽 카드가 있는 Windows PC의 canvas 노이즈를 수정합니다. BrowserScan에서 더 이상 Canvas Tampering이 표시되지 않습니다.",
   "app.coreWhat083": "새 빌드는 페이지가 시간을 읽는 모든 곳에서 프로필의 시간대를 보여 줍니다. 한 곳에서 이 컴퓨터의 시계가 아직 보였고, fingerprint-scan.com은 이를 봇 점수에 반영했습니다.",
   "app.coreWhat084": "새 빌드는 Chrome처럼 새 프로필에 Google 문서 오프라인을 설치하며, Fury에서 추가한 확장 프로그램이 있는 프로필에서도 Chrome 웹 스토어에서 추가한 확장 프로그램을 더 이상 끄지 않습니다.",
+  "app.coreWhat087": "새 빌드는 오디오와 캔버스 지문이 실제 Chrome과 비교하는 검사(anti.bot, pixelscan, BrowserScan)를 통과하게 하고, 시스템에 관한 질문에 Chrome만큼 빠르게 답합니다.",
   "app.coreWhat054": "새 빌드는 세 곳에서 더 Chrome처럼 응답합니다. 글꼴 목록 권한을 받은 페이지는 프로필의 글꼴만 보고, 내장 AI는 다운로드 가능으로 표시되며, WebRTC는 빈 목록 대신 프록시 주소로 Chrome의 일반적인 후보를 보여 줍니다.",
   "app.coreWhat0414": "새 빌드에서는 페이지의 모든 프레임이 Chrome처럼 같은 창 크기를 보고합니다. 이전에는 임베디드 프레임이 자신의 크기에 창 테두리를 더해 보고했고, 페이지가 이를 비교할 수 있었습니다.",
   "app.coreWhat0412": "새 빌드는 fingerprint.com 같은 검사 사이트에서 일반 Chrome에 더 가깝게 보입니다. 텍스트 측정값에 티가 나는 소수 부분이 더 이상 없고, Chrome 자체의 Google 음성이 포함되며, WebGL이 확장 기능을 Chrome의 순서대로 나열합니다.",

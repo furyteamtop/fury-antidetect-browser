@@ -591,7 +591,12 @@ pub fn core_outdated(exe: &std::path::Path) -> Option<String> {
 ///
 /// 0.8.4 rebuilds both: new profiles get Docs Offline as in Chrome, and a
 /// profile's own extensions no longer switch off its Web Store ones (0907, 0908).
-pub const CORE_BUILD: &str = "0.8.4";
+///
+/// 0.8.7 rebuilds both: audio noise inside the compressor (0040), canvas noise
+/// only where something platform-dependent was drawn and keyed by content
+/// (0030), navigator and screen getters read the persona once (0010, 0012,
+/// 0020). anti.bot, pixelscan and BrowserScan measured it.
+pub const CORE_BUILD: &str = "0.8.7";
 
 /// `0.2.10` as (0, 2, 10); None for anything else.
 pub fn parse_release(s: &str) -> Option<(u32, u32, u32)> {
@@ -648,12 +653,12 @@ pub fn core_stale(exe: &std::path::Path) -> Option<Option<String>> {
 #[cfg(target_os = "macos")]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = Some((
     "../Frameworks/Fury Framework.framework/Versions/Current/Fury Framework",
-    "38541c01cbc93f6481cb7952b6c026a9cb98600a7bfb5aa2e8b739ea123caedd",
+    "3d5ace02543a13d3eb1c6aae046d9e591cb9d9d75980e9f035ca6fe22bf76ef4",
 ));
 #[cfg(windows)]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = Some((
     "chrome.dll",
-    "ca6f4f3cc7389e46cbde6763207295a554d36364313d9dff4fa40f2a85738d6e",
+    "30b7b02af65abe592a22acd483998cf4e956cb3e4c4b0aee3201d569862c1f01",
 ));
 #[cfg(not(any(target_os = "macos", windows)))]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = None;

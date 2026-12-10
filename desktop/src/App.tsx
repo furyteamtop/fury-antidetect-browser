@@ -46,6 +46,7 @@ import { proxyActionKey, type ProxyAction } from "./proxyAction";
  *  no line of its own gets a plain one; the size is shown by the download. */
 const CORE_WHAT: Record<string, Key> = {
   "0.8.4": "app.coreWhat084",
+  "0.8.7": "app.coreWhat087",
   "0.8.3": "app.coreWhat083",
   "0.8.1": "app.coreWhat081",
   "0.7.11": "app.coreWhat0711",
