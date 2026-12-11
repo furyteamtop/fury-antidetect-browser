@@ -1446,6 +1446,7 @@ export const id: Record<Key, string> = {
   "err.recoveryTooMany": "Terlalu banyak kunci pemulihan salah untuk alamat ini. Coba lagi dalam satu jam.",
   "err.signInTooMany": "Terlalu banyak kata sandi salah. Tunggu seperempat jam lalu coba lagi.",
   "err.outsideOrganisation": "Profil ini dibagikan kepada Anda oleh organisasi lain; hanya organisasi itu yang dapat membagikannya lagi atau mengubah login tersimpannya.",
+  "err.signUpTooMany": "Terlalu banyak organisasi baru dari jaringan ini hari ini. Coba lagi besok, atau minta undangan dari tim yang sudah ada.",
   "err.recoveryClosed": "Pemulihan ini sudah tidak terbuka: dibatalkan, selesai, atau kedaluwarsa. Mulai lagi dengan kunci Anda.",
   "err.recoveryNotReady": "Pemulihan belum terbuka.",
   "err.recoveryKeyWrong": "Kunci ini tidak membuka akun ini.",

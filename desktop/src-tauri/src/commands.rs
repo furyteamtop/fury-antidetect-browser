@@ -267,6 +267,7 @@ impl AppState {
                     // (server security.rs / rbac_guard.rs, audit of 11.12.2026).
                     Some("too_many_sign_ins") => Some("err.signInTooMany"),
                     Some("outside_organisation") => Some("err.outsideOrganisation"),
+                    Some("too_many_sign_ups") => Some("err.signUpTooMany"),
                     _ => None,
                 }
             } else {

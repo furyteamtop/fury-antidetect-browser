@@ -1446,6 +1446,7 @@ export const pt: Record<Key, string> = {
   "err.recoveryTooMany": "Muitas chaves de recuperação erradas para este endereço. Tente de novo em uma hora.",
   "err.signInTooMany": "Senhas incorretas demais. Aguarde quinze minutos e tente novamente.",
   "err.outsideOrganisation": "Este perfil foi compartilhado com você por outra organização; só ela pode repassá-lo ou alterar os logins salvos nele.",
+  "err.signUpTooMany": "Muitas organizações novas foram criadas a partir desta rede hoje. Tente novamente amanhã ou peça um convite a uma equipe existente.",
   "err.recoveryClosed": "Esta recuperação não está mais aberta: foi cancelada, concluída ou expirou. Comece de novo com sua chave.",
   "err.recoveryNotReady": "A recuperação ainda não abriu.",
   "err.recoveryKeyWrong": "Esta chave não abre esta conta.",

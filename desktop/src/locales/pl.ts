@@ -1446,6 +1446,7 @@ export const pl: Record<Key, string> = {
   "err.recoveryTooMany": "Zbyt wiele błędnych kluczy odzyskiwania dla tego adresu. Spróbuj ponownie za godzinę.",
   "err.signInTooMany": "Zbyt wiele błędnych haseł. Odczekaj kwadrans i spróbuj ponownie.",
   "err.outsideOrganisation": "Ten profil udostępniła ci inna organizacja; tylko ona może przekazać go dalej lub zmienić zapisane w nim loginy.",
+  "err.signUpTooMany": "Z tej sieci utworzono dziś zbyt wiele nowych organizacji. Spróbuj jutro albo poproś istniejący zespół o zaproszenie.",
   "err.recoveryClosed": "To odzyskiwanie nie jest już otwarte: zostało anulowane, zakończone lub wygasło. Zacznij od nowa ze swoim kluczem.",
   "err.recoveryNotReady": "Odzyskiwanie jeszcze się nie otworzyło.",
   "err.recoveryKeyWrong": "Ten klucz nie otwiera tego konta.",

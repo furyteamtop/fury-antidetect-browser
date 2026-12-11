@@ -1446,6 +1446,7 @@ export const ja: Record<Key, string> = {
   "err.recoveryTooMany": "このアドレスで誤った回復キーが多すぎます。1 時間後にもう一度お試しください。",
   "err.signInTooMany": "パスワードの誤りが多すぎます。15分ほど待ってから再度お試しください。",
   "err.outsideOrganisation": "このプロファイルは別の組織から共有されたものです。さらに共有したり保存済みのログインを変更したりできるのはその組織だけです。",
+  "err.signUpTooMany": "本日このネットワークから作成された新しい組織が多すぎます。明日もう一度お試しいただくか、既存のチームに招待を依頼してください。",
   "err.recoveryClosed": "この回復はもう開いていません。中止、完了、または期限切れです。キーでもう一度始めてください。",
   "err.recoveryNotReady": "回復はまだ開いていません。",
   "err.recoveryKeyWrong": "このキーではこのアカウントを開けません。",
