@@ -1444,6 +1444,8 @@ export const es: Record<Key, string> = {
   "err.totpRequired": "Esta cuenta tiene autenticador: introduce también su código.",
   "err.wrongCode": "Código incorrecto.",
   "err.recoveryTooMany": "Demasiadas claves de recuperación incorrectas para esta dirección. Inténtalo dentro de una hora.",
+  "err.signInTooMany": "Demasiadas contraseñas incorrectas. Espera un cuarto de hora y vuelve a intentarlo.",
+  "err.outsideOrganisation": "Otra organización compartió este perfil contigo; solo ella puede compartirlo con otros o cambiar sus inicios de sesión guardados.",
   "err.recoveryClosed": "Esta recuperación ya no está abierta: se canceló, terminó o caducó. Empieza de nuevo con tu clave.",
   "err.recoveryNotReady": "La recuperación aún no está abierta.",
   "err.recoveryKeyWrong": "Esta clave no abre esta cuenta.",

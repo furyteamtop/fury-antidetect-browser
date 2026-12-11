@@ -1444,6 +1444,8 @@ export const vi: Record<Key, string> = {
   "err.totpRequired": "Tài khoản này có ứng dụng xác thực: hãy nhập cả mã của nó.",
   "err.wrongCode": "Sai mã.",
   "err.recoveryTooMany": "Quá nhiều khóa khôi phục sai cho địa chỉ này. Hãy thử lại sau một giờ.",
+  "err.signInTooMany": "Nhập sai mật khẩu quá nhiều lần. Hãy đợi mười lăm phút rồi thử lại.",
+  "err.outsideOrganisation": "Hồ sơ này được một tổ chức khác chia sẻ với bạn; chỉ tổ chức đó mới có thể chia sẻ tiếp hoặc thay đổi thông tin đăng nhập đã lưu.",
   "err.recoveryClosed": "Việc khôi phục này không còn mở: đã bị hủy, đã hoàn tất hoặc đã hết hạn. Bắt đầu lại bằng khóa của bạn.",
   "err.recoveryNotReady": "Việc khôi phục chưa mở.",
   "err.recoveryKeyWrong": "Khóa này không mở được tài khoản này.",

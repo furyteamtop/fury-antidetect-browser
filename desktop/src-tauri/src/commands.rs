@@ -263,6 +263,10 @@ impl AppState {
                     Some("wrong_answer") => Some("err.recoveryKeyWrong"),
                     Some("not_an_admin") => Some("err.notAnAdmin"),
                     Some("not_let_in") => Some("err.notLetIn"),
+                    // Sign-in throttle and the cross-organisation share limit
+                    // (server security.rs / rbac_guard.rs, audit of 11.12.2026).
+                    Some("too_many_sign_ins") => Some("err.signInTooMany"),
+                    Some("outside_organisation") => Some("err.outsideOrganisation"),
                     _ => None,
                 }
             } else {

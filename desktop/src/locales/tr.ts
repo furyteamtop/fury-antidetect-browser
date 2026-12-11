@@ -1444,6 +1444,8 @@ export const tr: Record<Key, string> = {
   "err.totpRequired": "Bu hesapta kimlik doğrulayıcı var: onun kodunu da girin.",
   "err.wrongCode": "Yanlış kod.",
   "err.recoveryTooMany": "Bu adres için çok fazla yanlış kurtarma anahtarı. Bir saat sonra tekrar deneyin.",
+  "err.signInTooMany": "Çok fazla yanlış parola. On beş dakika bekleyip yeniden deneyin.",
+  "err.outsideOrganisation": "Bu profil sizinle başka bir kuruluş tarafından paylaşıldı; onu başkalarıyla paylaşabilen veya kayıtlı girişlerini değiştirebilen yalnızca o kuruluştur.",
   "err.recoveryClosed": "Bu kurtarma artık açık değil: iptal edildi, tamamlandı ya da süresi doldu. Anahtarınızla yeniden başlayın.",
   "err.recoveryNotReady": "Kurtarma henüz açılmadı.",
   "err.recoveryKeyWrong": "Bu anahtar bu hesabı açmıyor.",

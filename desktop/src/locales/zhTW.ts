@@ -1443,6 +1443,8 @@ export const zhTW: Record<Key, string> = {
   "err.totpRequired": "此帳號已設定驗證器：請一併輸入其代碼。",
   "err.wrongCode": "代碼錯誤。",
   "err.recoveryTooMany": "此地址輸入錯誤的復原金鑰次數過多。請一小時後再試。",
+  "err.signInTooMany": "密碼錯誤次數過多。請等待十五分鐘後再試。",
+  "err.outsideOrganisation": "此設定檔是其他組織分享給您的；只有該組織可以再分享它或修改其儲存的登入資訊。",
   "err.recoveryClosed": "此復原程序已不再開放：已取消、已完成或已過期。請用您的金鑰重新開始。",
   "err.recoveryNotReady": "復原尚未開放。",
   "err.recoveryKeyWrong": "此金鑰無法開啟這個帳號。",

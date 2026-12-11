@@ -1444,6 +1444,8 @@ export const ko: Record<Key, string> = {
   "err.totpRequired": "이 계정에는 인증 앱이 있습니다. 그 코드도 입력하세요.",
   "err.wrongCode": "코드가 틀렸습니다.",
   "err.recoveryTooMany": "이 주소에 잘못된 복구 키가 너무 많습니다. 한 시간 뒤에 다시 시도하세요.",
+  "err.signInTooMany": "잘못된 비밀번호가 너무 많습니다. 15분 후에 다시 시도하세요.",
+  "err.outsideOrganisation": "이 프로필은 다른 조직에서 공유한 것입니다. 다시 공유하거나 저장된 로그인을 변경할 수 있는 것은 그 조직뿐입니다.",
   "err.recoveryClosed": "이 복구는 더 이상 열려 있지 않습니다. 취소, 완료 또는 만료되었습니다. 키로 다시 시작하세요.",
   "err.recoveryNotReady": "복구가 아직 열리지 않았습니다.",
   "err.recoveryKeyWrong": "이 키로는 이 계정을 열 수 없습니다.",

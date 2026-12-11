@@ -1444,6 +1444,8 @@ export const de: Record<Key, string> = {
   "err.totpRequired": "Dieses Konto hat einen Authenticator: Geben Sie auch dessen Code ein.",
   "err.wrongCode": "Falscher Code.",
   "err.recoveryTooMany": "Zu viele falsche Wiederherstellungsschlüssel für diese Adresse. Versuchen Sie es in einer Stunde erneut.",
+  "err.signInTooMany": "Zu viele falsche Passwörter. Warten Sie eine Viertelstunde und versuchen Sie es erneut.",
+  "err.outsideOrganisation": "Dieses Profil wurde von einer anderen Organisation mit Ihnen geteilt; nur diese Organisation kann es weitergeben oder seine gespeicherten Logins ändern.",
   "err.recoveryClosed": "Diese Wiederherstellung ist nicht mehr offen: abgebrochen, abgeschlossen oder abgelaufen. Beginnen Sie erneut mit Ihrem Schlüssel.",
   "err.recoveryNotReady": "Die Wiederherstellung ist noch nicht offen.",
   "err.recoveryKeyWrong": "Dieser Schlüssel öffnet dieses Konto nicht.",
