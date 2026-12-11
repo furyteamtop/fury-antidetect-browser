@@ -55,6 +55,8 @@ const EMAIL_CODE_MINUTES: i64 = 15;
 const MAX_CODE_ATTEMPTS: i32 = 5;
 /// Wrong recovery keys per address per hour.
 const MAX_KEY_FAILURES: i64 = 5;
+/// Wrong recovery keys from one machine in an hour, across addresses (0025).
+pub const MAX_KEY_FAILURES_PER_IP: i64 = 20;
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
@@ -286,13 +288,18 @@ pub async fn start(
         machine_name: &req.machine_name, machine_id: req.machine_id.as_deref(), user_agent: ua.as_deref(),
     };
 
-    let (failures,): (i64,) = sqlx::query_as(
-        "SELECT count(*) FROM recovery_failures WHERE email = $1 AND at > now() - interval '1 hour'",
+    // Per address, and per machine across addresses: without the second, one
+    // client could walk a list at an Argon2 verification each.
+    let (failures, from_here): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE email = $1), \
+                count(*) FILTER (WHERE $2::inet IS NOT NULL AND ip = $2::inet) \
+         FROM recovery_failures WHERE at > now() - interval '1 hour' AND (email = $1 OR ip = $2::inet)",
     )
     .bind(&email)
+    .bind(ip.map(|i| i.to_string()))
     .fetch_one(&state.db)
     .await?;
-    if failures >= MAX_KEY_FAILURES {
+    if failures >= MAX_KEY_FAILURES || from_here >= MAX_KEY_FAILURES_PER_IP {
         return Err(ApiError::Refused("too_many_attempts"));
     }
 

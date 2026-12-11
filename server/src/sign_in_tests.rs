@@ -35,6 +35,10 @@ struct World {
 }
 
 async fn world() -> Option<World> {
+    world_with(false).await
+}
+
+async fn world_with(open_signup: bool) -> Option<World> {
     let mut c = fixture().await?;
     let hash = crate::auth::hash_password(PASSWORD).unwrap();
     for id in [USER_A, USER_B] {
@@ -46,7 +50,7 @@ async fn world() -> Option<World> {
             .unwrap();
     }
     let pool = crate::connect().await.unwrap();
-    let state = Arc::new(crate::AppState { db: pool, open_signup: false, limits: Default::default(), mailer: None });
+    let state = Arc::new(crate::AppState { db: pool, open_signup, limits: Default::default(), mailer: None });
     let app = axum::Router::new().merge(crate::api::routes()).with_state(state);
     Some(World { app })
 }
@@ -182,4 +186,42 @@ web_test!(sign_in_a_domain_list_id_from_another_organisation_is_not_found, w, {
     let (s, v) = call(&w, "/v1/org/domain-lists", Some(&b), None,
         Some(json!({ "id": null, "name": "b-list", "body": "example.com\n" }))).await;
     assert_eq!(s, StatusCode::OK, "{v}");
+});
+
+#[tokio::test]
+async fn sign_up_three_a_day_from_one_machine() {
+    let _guard = DB_LOCK.lock().await;
+    let Some(w) = world_with(true).await else {
+        eprintln!("SKIPPED sign_up_three_a_day_from_one_machine: set DATABASE_URL");
+        return;
+    };
+    use base64::Engine;
+    let b = |n: usize| base64::engine::general_purpose::STANDARD.encode(vec![7u8; n]);
+    let body = |i: usize| json!({
+        "email": format!("founder{i}@example.com"), "password": "long enough password",
+        "org_name": format!("Org {i}"), "public_key": b(32), "wrapped_private_key": b(72),
+        "kdf_salt": b(16), "wrapped_ork": b(72), "machine_name": "t",
+    });
+    for i in 0..crate::security::SIGN_UPS_PER_IP_PER_DAY as usize {
+        let (s, v) = call(&w, "/v1/auth/signup", None, Some("203.0.113.4"), Some(body(i))).await;
+        assert_eq!(s, StatusCode::OK, "sign-up {i}: {v}");
+    }
+    let (s, v) = call(&w, "/v1/auth/signup", None, Some("203.0.113.4"), Some(body(10))).await;
+    assert_eq!((s, reason(&v)), (StatusCode::FORBIDDEN, "too_many_sign_ups"));
+    let (s, v) = call(&w, "/v1/auth/signup", None, Some("198.51.100.4"), Some(body(11))).await;
+    assert_eq!(s, StatusCode::OK, "another machine still signs up: {v}");
+}
+
+web_test!(sign_in_recovery_from_one_machine_walking_addresses_is_stopped, w, {
+    use base64::Engine;
+    let auth = base64::engine::general_purpose::STANDARD.encode([9u8; 32]);
+    let start = |email: String| json!({ "email": email, "auth": auth, "machine_name": "t" });
+    for i in 0..crate::recovery::MAX_KEY_FAILURES_PER_IP {
+        let (s, _) = call(&w, "/v1/auth/recover/start", None, Some("203.0.113.5"), Some(start(format!("r{i}@example.com")))).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "attempt {i}");
+    }
+    let (s, v) = call(&w, "/v1/auth/recover/start", None, Some("203.0.113.5"), Some(start("fresh@example.com".into()))).await;
+    assert_eq!((s, reason(&v)), (StatusCode::FORBIDDEN, "too_many_attempts"));
+    let (s, _) = call(&w, "/v1/auth/recover/start", None, Some("198.51.100.5"), Some(start("fresh@example.com".into()))).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED, "another machine is still only told the key is wrong");
 });

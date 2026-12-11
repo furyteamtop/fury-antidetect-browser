@@ -581,6 +581,7 @@ pub struct SignupRequest {
 /// rows and nothing else.
 async fn signup(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Json(req): Json<SignupRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
     if !state.open_signup {
@@ -639,6 +640,25 @@ async fn signup(
         return Err(ApiError::BadRequest(
             "public_key must be 32 bytes — X25519".into(),
         ));
+    }
+
+    // A few organisations a day per machine (0025). Counted once the request
+    // is well formed and before the Argon2 hash, so a refusal costs a count.
+    if let Some(ip) = crate::security::client_ip(&headers) {
+        let (recent,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM signup_attempts WHERE ip = $1::inet AND at > now() - interval '1 day'",
+        )
+        .bind(ip.to_string())
+        .fetch_one(&state.db)
+        .await?;
+        if recent >= crate::security::SIGN_UPS_PER_IP_PER_DAY {
+            return Err(ApiError::Refused("too_many_sign_ups"));
+        }
+        sqlx::query("DELETE FROM signup_attempts WHERE at < now() - interval '2 days'").execute(&state.db).await?;
+        sqlx::query("INSERT INTO signup_attempts (ip) VALUES ($1::inet)")
+            .bind(ip.to_string())
+            .execute(&state.db)
+            .await?;
     }
 
     // One transaction: a user without an organisation cannot sign in and cannot

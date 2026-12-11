@@ -276,6 +276,9 @@ pub const SIGN_IN_FAILURES_ADDRESS_AND_IP: i64 = 5;
 pub const SIGN_IN_FAILURES_ADDRESS: i64 = 50;
 pub const SIGN_IN_FAILURES_IP: i64 = 30;
 
+/// Open sign-ups from one machine in a day (api.rs `signup`, 0025).
+pub const SIGN_UPS_PER_IP_PER_DAY: i64 = 3;
+
 /// Should this sign-in be refused before the password is even checked?
 ///
 /// Asked first, so a flood costs a count and not an Argon2 verification each.
