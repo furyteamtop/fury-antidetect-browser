@@ -177,6 +177,14 @@ async fn login(
         user_agent: ua.as_deref(),
     };
 
+    // Too many wrong passwords lately: refused before the address is looked
+    // up, so the answer is the same for accounts that exist and those that do
+    // not, and before Argon2, so a flood costs a count (security.rs, 0024).
+    if security::sign_in_throttled(&state.db, &req.email, ip).await? {
+        security::record_login(&state.db, attempt(None, None, "throttled")).await;
+        return Err(ApiError::Refused("too_many_sign_ins"));
+    }
+
     let row: Option<(Uuid, String, Option<Vec<u8>>)> = sqlx::query_as(
         "SELECT id, password_hash, totp_secret FROM users WHERE email = $1 AND disabled_at IS NULL",
     )
@@ -191,6 +199,7 @@ async fn login(
         // instantly for unknown addresses is a timing oracle over the user list.
         let _ = auth::verify_password(&req.password, "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$0000000000000000000000000000000000000000000");
         security::record_login(&state.db, attempt(None, None, "bad_password")).await;
+        security::record_sign_in_failure(&state.db, &req.email, ip).await;
         return Err(ApiError::Unauthenticated);
     };
 
@@ -224,6 +233,7 @@ async fn login(
 
     if !auth::verify_password(&req.password, &stored) {
         security::record_login(&state.db, attempt(org_id, Some(user_id), "bad_password")).await;
+        security::record_sign_in_failure(&state.db, &req.email, ip).await;
         // Three in a quarter hour is somebody guessing. No mail is sent from
         // this server; the audit screen is where the owner sees it.
         if let Some(o) = org_id {
@@ -1775,6 +1785,19 @@ async fn upsert_domain_list(mut db: auth::Db, Json(req): Json<DomainListUpsert>)
     let domains = fury_shared::domains::summarise(&req.body).entries;
     if domains == 0 {
         return Err(ApiError::BadRequest("the list names no domains — check the format: a hosts file, an Adblock list, or one domain per line".into()));
+    }
+    // An id names a list this organisation already has. Any other id, sent to
+    // the upsert below, conflicts with another organisation's row and only RLS
+    // stops the UPDATE half: that is what a probe of 11.12.2026 did, twice.
+    if let Some(id) = req.id {
+        let (ours,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM org_domain_lists WHERE id = $1 AND org_id = $2)")
+            .bind(id)
+            .bind(caller.org_id)
+            .fetch_one(db.as_mut())
+            .await?;
+        if !ours {
+            return Err(ApiError::NotFound);
+        }
     }
     let id = req.id.unwrap_or_else(Uuid::now_v7);
     sqlx::query(
@@ -4470,6 +4493,11 @@ async fn create_credential(
     if !perms.has(Perm::RevealSecrets) {
         return Err(ApiError::Denied(Perm::RevealSecrets));
     }
+    // Saved logins live under the owning organisation's policy; somebody the
+    // profile was shared with from outside it cannot write them (rbac_guard).
+    if !rbac_guard::profile_in_org(db.as_mut(), caller.org_id, profile_id).await? {
+        return Err(ApiError::Refused("outside_organisation"));
+    }
     // The same shape check the proxy credentials get: a client that forgot to
     // seal sends something short, and storing it would put a password in the
     // database in the clear while every part of this file claimed otherwise.
@@ -4510,6 +4538,11 @@ async fn edit_credential(
     }
     if !perms.has(Perm::RevealSecrets) {
         return Err(ApiError::Denied(Perm::RevealSecrets));
+    }
+    // Saved logins live under the owning organisation's policy; somebody the
+    // profile was shared with from outside it cannot write them (rbac_guard).
+    if !rbac_guard::profile_in_org(db.as_mut(), caller.org_id, profile_id).await? {
+        return Err(ApiError::Refused("outside_organisation"));
     }
     if req.payload_enc.len() < 40 || req.wrapped_dek.len() < 40 {
         return Err(ApiError::BadRequest(
@@ -4554,6 +4587,11 @@ async fn delete_credential(
     }
     if !perms.has(Perm::RevealSecrets) {
         return Err(ApiError::Denied(Perm::RevealSecrets));
+    }
+    // Saved logins live under the owning organisation's policy; somebody the
+    // profile was shared with from outside it cannot write them (rbac_guard).
+    if !rbac_guard::profile_in_org(db.as_mut(), caller.org_id, profile_id).await? {
+        return Err(ApiError::Refused("outside_organisation"));
     }
 
     // Hard delete, unlike a profile. A login somebody removed is a login they

@@ -64,6 +64,27 @@ pub async fn permissions_for(
     Ok(effective(role, grant.map(PermSet)))
 }
 
+/// Does the profile belong to the caller's own organisation?
+///
+/// A share can reach somebody in another organisation (shares.rs), and their
+/// permissions on the profile then come from the grant alone. Rows kept under
+/// the owning organisation's policy — further grants, saved logins — are
+/// refused to them by RLS, which a probe on 11.12.2026 turned into 500s by
+/// asking anyway. Asked here first, the answer is a refusal that says why, and
+/// the database is no longer the only thing between the request and the row.
+pub async fn profile_in_org(
+    db: &mut sqlx::PgConnection,
+    org_id: Uuid,
+    profile_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let (yes,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM profiles WHERE id = $1 AND org_id = $2)")
+        .bind(profile_id)
+        .bind(org_id)
+        .fetch_one(&mut *db)
+        .await?;
+    Ok(yes)
+}
+
 /// Same, resolved through the profile's project.
 pub async fn permissions_for_profile(
     db: &mut sqlx::PgConnection,

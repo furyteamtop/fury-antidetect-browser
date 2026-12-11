@@ -264,6 +264,56 @@ pub async fn failure_burst(db: &sqlx::PgPool, user: Uuid, email: &str) -> bool {
         >= 3
 }
 
+/// Wrong passwords in a quarter hour that refuse the next sign-in.
+///
+/// Per address from one machine: a person who forgot their password gets five
+/// tries, a script gets five too. Per address from everywhere: a guess spread
+/// over many machines. The second is set high because the same count is also
+/// a way to lock the owner out of their own account, and fifty refusals an
+/// hour per victim is a noisy thing to keep up. Per machine across addresses:
+/// one client walking a list.
+pub const SIGN_IN_FAILURES_ADDRESS_AND_IP: i64 = 5;
+pub const SIGN_IN_FAILURES_ADDRESS: i64 = 50;
+pub const SIGN_IN_FAILURES_IP: i64 = 30;
+
+/// Should this sign-in be refused before the password is even checked?
+///
+/// Asked first, so a flood costs a count and not an Argon2 verification each.
+/// Reads `login_failures` (0024), which has no RLS: the unbound pool
+/// connection must see every row, including those for addresses that have no
+/// account.
+pub async fn sign_in_throttled(db: &sqlx::PgPool, email: &str, ip: Option<IpAddr>) -> ApiResult<bool> {
+    let (pair, address, machine): (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE email = $1 AND ip IS NOT DISTINCT FROM $2::inet), \
+                count(*) FILTER (WHERE email = $1), \
+                count(*) FILTER (WHERE $2::inet IS NOT NULL AND ip = $2::inet) \
+         FROM login_failures \
+         WHERE at > now() - interval '15 minutes' AND (email = $1 OR ip = $2::inet)",
+    )
+    .bind(email)
+    .bind(ip.map(|i| i.to_string()))
+    .fetch_one(db)
+    .await?;
+    Ok(pair >= SIGN_IN_FAILURES_ADDRESS_AND_IP || address >= SIGN_IN_FAILURES_ADDRESS || machine >= SIGN_IN_FAILURES_IP)
+}
+
+/// Count one wrong password. Never fails the request: it has already failed.
+pub async fn record_sign_in_failure(db: &sqlx::PgPool, email: &str, ip: Option<IpAddr>) {
+    let r: Result<(), sqlx::Error> = async {
+        sqlx::query("DELETE FROM login_failures WHERE at < now() - interval '1 day'").execute(db).await?;
+        sqlx::query("INSERT INTO login_failures (email, ip) VALUES ($1, $2::inet)")
+            .bind(email)
+            .bind(ip.map(|i| i.to_string()))
+            .execute(db)
+            .await?;
+        Ok(())
+    }
+    .await;
+    if let Err(e) = r {
+        tracing::error!(error = %e, "sign-in failure count write failed");
+    }
+}
+
 /// An audit row written without a `Caller` — at sign-in there is none yet.
 ///
 /// The connection is bound to the user for the one statement: audit_events is

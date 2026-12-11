@@ -21,6 +21,8 @@ mod security;
 mod rls_tests;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(test)]
+mod sign_in_tests;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

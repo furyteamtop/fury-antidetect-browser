@@ -34,9 +34,9 @@ use sqlx::{Connection, Executor, PgConnection};
 pub(crate) static DB_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(crate) const ORG_A: &str = "11111111-1111-1111-1111-111111111111";
-const ORG_B: &str = "22222222-2222-2222-2222-222222222222";
+pub(crate) const ORG_B: &str = "22222222-2222-2222-2222-222222222222";
 pub(crate) const USER_A: &str = "aaaaaaaa-0000-0000-0000-000000000001";
-const USER_B: &str = "bbbbbbbb-0000-0000-0000-000000000002";
+pub(crate) const USER_B: &str = "bbbbbbbb-0000-0000-0000-000000000002";
 
 fn url() -> Option<String> {
     std::env::var("DATABASE_URL").ok().filter(|u| !u.is_empty())

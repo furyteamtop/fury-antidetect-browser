@@ -329,6 +329,26 @@ ${HOSTNAME}${ALIASES:+, ${ALIASES//,/, }} {
         X-Content-Type-Options "nosniff"
         -Server
     }
+
+    # Who asked for what. Without it a probe that RLS refused leaves a 500 in
+    # the server's journal and nothing about what the same client READ. The
+    # file is the caddy user's alone (0600), rolls at 50 MB and keeps 30 days.
+    # Secrets that travel in a URL are blanked before the line is written: the
+    # invitation code in /v1/auth/enroll/{code} and the address in
+    # /v1/users/lookup?email=. Headers carrying tokens are dropped.
+    log {
+        output file /var/log/caddy/fury-access.log {
+            roll_size 50MiB
+            roll_keep 20
+            roll_keep_for 720h
+        }
+        format filter {
+            request>uri regexp "(/v1/auth/enroll/)[^/?]+|([?&]email=)[^&]*" "\${1}\${2}-"
+            request>headers>Authorization delete
+            request>headers>Cookie delete
+            resp_headers>Set-Cookie delete
+        }
+    }
 }
 
 # Other sites on the same box (the landing page, site/deploy.sh) live in

@@ -118,6 +118,12 @@ pub async fn share_profile(
     if !perms.has(Perm::ManageAccess) {
         return Err(ApiError::Denied(Perm::ManageAccess));
     }
+    // Somebody the profile was shared with from another organisation may hold
+    // ManageAccess through their grant, but passing the profile on is the
+    // owning organisation's decision: the grant row lives under its policy.
+    if !rbac_guard::profile_in_org(db.as_mut(), caller.org_id, profile_id).await? {
+        return Err(ApiError::Refused("outside_organisation"));
+    }
 
     // Sharing with yourself is not an error worth an error message, but writing
     // the row would create a grant that outlives leaving the organisation and
