@@ -211,10 +211,10 @@ impl Drop for Browser {
 /// Make a directory holding only a jar pass for a profile that has run before.
 ///
 /// Session cookies (the ones with no expiry) are kept across runs because the
-/// launcher passes --restore-last-session, and Chromium honours that switch
-/// only for a profile that is not new, which it decides by whether a
-/// preferences file was there to read. In a new one it deletes them from the
-/// jar on the way in. Measured 10.11.2026 on Windows: four cookies in the
+/// launcher makes restoring the last session the default (CONTINUE_SESSION in
+/// launcher.rs), and Chromium restores only a profile that is not new, which
+/// it decides by whether a preferences file was there to read. In a new one
+/// it deletes them from the jar on the way in. Measured 10.11.2026 on Windows: four cookies in the
 /// jar, one of them a session cookie, three read back.
 fn not_new(dir: &Path) -> std::io::Result<()> {
     let prefs = dir.join("Default").join("Preferences");

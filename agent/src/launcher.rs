@@ -130,8 +130,8 @@ pub struct LaunchSpec<'a> {
 ///
 /// Everything except the two carrier switches, which name a slot that does not
 /// exist until the carrier does. Those come from `carrier_switches`.
-/// Tells Chromium the last session ended cleanly, so `--restore-last-session`
-/// is honoured.
+/// Tells Chromium the last session ended cleanly, so restoring it (see
+/// CONTINUE_SESSION) is honoured.
 ///
 /// Chromium never restores a session after an unclean exit: it reads
 /// `profile.exit_type` from the profile's Preferences, and when that says
@@ -163,6 +163,35 @@ pub fn forget_unclean_exit(user_data_dir: &Path) -> bool {
     std::fs::write(&tmp, out).and_then(|_| std::fs::rename(&tmp, &path)).is_ok()
 }
 
+/// Makes "Continue where you left off" the default of On startup, so a profile
+/// reopens with the tabs it was closed with, and leaves the choice to the
+/// operator in Settings.
+///
+/// At Chromium's own default ("Open the New Tab page") the session is saved on
+/// every close and never read back, so a profile came back blank and the work
+/// of the last session had to be found again from history (measured
+/// 03.08.2026). This is the default Chromium switches to itself with this
+/// parameter (SessionStartupPref::GetDefaultStartupType); only a profile that
+/// never chose anything is affected.
+///
+/// Until 0.9.0 it was --restore-last-session, which wins over the setting
+/// (StartupBrowserCreator::GetSessionStartupPref), so "Open the New Tab page"
+/// did nothing: reported 11.12.2026. The setting cannot be written from
+/// outside instead: on Windows and macOS `session.restore_on_startup` is a
+/// tracked preference, signed in Secure Preferences, and a value put in
+/// Preferences by hand is thrown away on load.
+///
+/// Measured 12.12.2026 on Windows, core 0.9.0, two tabs open and closed:
+/// without the parameter, one new tab; with it, both tabs, and Settings shows
+/// "Continue where you left off"; Settings set to "Open the New Tab page",
+/// one new tab (with --restore-last-session instead, both tabs again); set
+/// back, the tabs return. The feature's own infobar never shows: it is
+/// skipped under --no-first-run and --no-default-browser-check. Restoring
+/// also keeps session cookies (ProfileImpl::ShouldRestoreOldSessionCookies),
+/// which the rekey copy relies on; with "Open the New Tab page" they go, as
+/// in Chrome.
+const CONTINUE_SESSION: &str = "SessionRestoreInfobar:continue_session/true";
+
 pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
     let mut args = vec![
         format!("--user-data-dir={}", spec.user_data_dir.display()),
@@ -172,26 +201,8 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
         "--proxy-bypass-list=<-loopback>".to_string(),
         "--no-default-browser-check".to_string(),
         "--no-first-run".to_string(),
-        // Reopen what was open. Chromium was already SAVING the session — the
-        // Sessions directory has files in it after every close — and simply
-        // never restoring it, so a profile came back as a blank new tab and the
-        // work of the last session had to be found again from history.
-        //
-        // Measured 03.08.2026 on a throwaway directory: two tabs open, SIGTERM,
-        // relaunch — one chrome://newtab and nothing else. With this switch the
-        // same test brings both tabs back.
-        //
-        // A switch rather than the session.restore_on_startup preference: the
-        // preference lives in the profile and the operator can change it in
-        // Settings, and a profile that quietly stopped restoring because
-        // somebody clicked something would be hard to explain. This is a
-        // property of how Fury opens a profile, so it belongs in argv.
-        //
-        // Bookmarks needed nothing: the user-data-dir is stable per profile
-        // (paths::profile_dir) and Chromium writes Default/Bookmarks into it,
-        // so they were already surviving. They LOOKED lost because the window
-        // came back empty.
-        "--restore-last-session".to_string(),
+        // NOT --restore-last-session: see CONTINUE_SESSION, which reopens the
+        // last session too and leaves the choice to Settings.
         // Anything that phones home outside the profile proxy is a real-IP leak.
         "--disable-background-networking".to_string(),
         // --disable-component-update is NOT here, and its absence is load-bearing.
@@ -374,7 +385,7 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
     // already looks like, and it applies to every profile: a profile that lives
     // on one machine today can be shared or restored tomorrow, and by then its
     // sessions would already be bound.
-    args.push("--enable-features=BoundSessionCredentialsKillSwitch".to_string());
+    args.push(format!("--enable-features=BoundSessionCredentialsKillSwitch,{CONTINUE_SESSION}"));
     args.push(format!("--disable-features={}", DISABLED_FEATURES.join(",")));
 
     // CDP is full cookie access, so it is gated by export_cookies upstream of here.
@@ -675,7 +686,7 @@ mod tests {
         let args = build_args(&spec);
         let enable: Vec<_> = args.iter().filter(|a| a.starts_with("--enable-features=")).collect();
         let disable: Vec<_> = args.iter().filter(|a| a.starts_with("--disable-features=")).collect();
-        assert_eq!(enable, ["--enable-features=BoundSessionCredentialsKillSwitch"]);
+        assert_eq!(enable, ["--enable-features=BoundSessionCredentialsKillSwitch,SessionRestoreInfobar:continue_session/true"]);
         #[cfg(target_os = "macos")]
         assert_eq!(disable, ["--disable-features=DeviceBoundSessions,KeychainKeyProviderUserDataDirProtection"]);
         #[cfg(not(target_os = "macos"))]
@@ -788,9 +799,9 @@ mod tests {
         // flag, and putting it back costs every profile its DRM playback and
         // fails the release gate.
         assert!(!args.iter().any(|a| a.contains("disable-component-update")));
-        // Without it a profile reopens as a blank new tab and the last
-        // session's tabs are gone — see the note in build_args.
-        assert!(args.iter().any(|a| a == "--restore-last-session"));
+        // The switch overrides "Open the New Tab page" in Settings. Restoring
+        // is CONTINUE_SESSION's job, through the default of that setting.
+        assert!(!args.iter().any(|a| a == "--restore-last-session"));
         assert!(!args.iter().any(|a| a.contains("--no-proxy-server")));
     }
 
