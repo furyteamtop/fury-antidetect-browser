@@ -1371,6 +1371,17 @@ export const api = {
   ): Promise<{ id: string; bytes: number; proxy_moved: boolean }> =>
     cmd("upload_profile", { id, projectId }),
 
+  /** Move a team profile onto this machine, into `projectId` here or none:
+   *  persona, seed, proxy with its password and browser data, its cookies
+   *  under the key they already have. It then leaves the team for the team's
+   *  trash; `left_team` is false when the server refused that, and the
+   *  profile is then in both places. */
+  takeProfile: (
+    id: string,
+    projectId: string | null,
+  ): Promise<{ id: string; left_team: boolean; team_error?: string; proxy_reused: boolean }> =>
+    cmd("take_profile", { id, projectId }),
+
   /** What other people have given to this account. */
   sharedWithMe: (): Promise<Profile[]> => cmd<Profile[]>("shared_with_me"),
 

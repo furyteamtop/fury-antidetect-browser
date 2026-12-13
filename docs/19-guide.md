@@ -211,6 +211,17 @@ A profile open on a colleague's machine shows who has it and where. Ask them to
 close it; with the right permission there is also **Take over**, for when
 somebody left it open and went home.
 
+### Moving a profile between the team and this computer
+
+Tick the profiles and pick a place in **Move to…**. Profiles from this
+computer can go into a team project: they go to the server with their proxies,
+and the copies here go to the trash. Team profiles can come to a folder **On
+this machine**, or to none (from 0.9.3). A profile keeps its fingerprint,
+cookies and proxy with its password, and goes to the team's trash, where an
+owner can bring it back. Your role needs three rights for that: export
+cookies, see passwords and delete profiles. A profile a colleague has open has
+to be closed there first.
+
 ### Someone leaves
 
 **Users → Team → Remove**. Their access ends at once and the team key is replaced, so

@@ -1557,8 +1557,9 @@ export function App() {
                     go to the server, into that project, and everyone the
                     project is open to sees them -- the copy here goes to the
                     trash, so the profile is not listed twice. The other way
-                    (server to this machine) does not exist, so a team selection
-                    is offered team projects only. */}
+                    is the same move backwards (13.12.2026): a team selection
+                    is also offered this machine's folders, and each profile
+                    comes here whole and goes to the team's trash. */}
                 {(() => {
                   const side = chosen.every((p) => p.origin === "local")
                     ? "local"
@@ -1604,6 +1605,41 @@ export function App() {
                       });
                     }
                   };
+                  // Values of the "here" options for a team selection, kept
+                  // apart from project ids by a prefix no id can start with.
+                  const HERE = "\u0001here:";
+                  const takeHere = async (target: string | null) => {
+                    const go = await ask({
+                      title: t("bar.moveTo"),
+                      detail: t("up.takeConfirm", { n: String(chosen.length) }),
+                      confirmLabel: t("up.takeGo"),
+                    });
+                    if (go === null) return;
+                    setBusy(true);
+                    setError(null);
+                    let moved = 0;
+                    let stayed = 0;
+                    try {
+                      for (const p of chosen) {
+                        const r = await api.takeProfile(p.id, target);
+                        moved += 1;
+                        if (!r.left_team) stayed += 1;
+                      }
+                    } catch (e) {
+                      setError(say(e));
+                    } finally {
+                      setSelected(new Set());
+                      await load();
+                      await refreshProfiles();
+                      setBusy(false);
+                    }
+                    if (moved > 0) {
+                      setNotice({
+                        text: t("up.taken", { n: moved }) + (stayed > 0 ? " " + t("up.takenStayed", { n: stayed }) : ""),
+                        forProfile: null,
+                      });
+                    }
+                  };
                   return (
                     <Select
                       style={{ width: "auto" }}
@@ -1615,6 +1651,10 @@ export function App() {
                         if (to === "") return;
                         if (side === "local" && team.some((p) => p.id === to)) {
                           await sendToTeam(to);
+                          return;
+                        }
+                        if (side === "team" && to.startsWith(HERE)) {
+                          await takeHere(to === HERE ? null : to.slice(HERE.length));
                           return;
                         }
                         setBusy(true);
@@ -1649,6 +1689,19 @@ export function App() {
                               profile always belongs to a project, because the
                               project is what carries access to it. */}
                           <option value={"\u0000none"}>{t("bar.moveOut")}</option>
+                        </optgroup>
+                      )}
+                      {/* A team selection to this machine: into a folder here,
+                          or into none. Offered to every role; the window
+                          checks the three rights it takes and says so. */}
+                      {side === "team" && (
+                        <optgroup label={t("app.projectsHere")}>
+                          {here.map((p) => (
+                            <option key={p.id} value={HERE + p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                          <option value={HERE}>{t("bar.moveHereNone")}</option>
                         </optgroup>
                       )}
                       {team.length > 0 && (

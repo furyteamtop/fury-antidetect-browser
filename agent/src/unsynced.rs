@@ -70,6 +70,14 @@ pub fn clear(profile_id: &str) {
     let _ = std::fs::remove_file(marker_path(profile_id));
 }
 
+/// The profile no longer has a copy here to compare: it was moved off the
+/// team (take.rs). Both records go, so a profile of the same id opened here
+/// later is downloaded whole rather than taken for one already held.
+pub fn forget(profile_id: &str) {
+    clear(profile_id);
+    let _ = std::fs::remove_file(held_path(profile_id));
+}
+
 /// Move the local copy out of the way, keeping it. Returns where it went.
 pub fn set_aside(profile_id: &str) -> anyhow::Result<PathBuf> {
     let dir = crate::paths::profile_dir(profile_id);

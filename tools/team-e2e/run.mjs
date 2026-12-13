@@ -42,6 +42,9 @@ const MACHINES = {
 };
 const PERSONA = process.env.FURY_E2E_PERSONA ||
   (process.platform === "darwin" ? "macos-m2-1512x982" : "win11-rtx3060-1920x1080");
+// No window at all (the Local API's "headless"), for a run on a computer
+// someone is working at. The Dock check is skipped: there is no Dock icon.
+const HEADLESS = process.env.FURY_E2E_HEADLESS === "1";
 // A page that answers anywhere and sets nothing of its own.
 const SITE = process.env.FURY_E2E_SITE || "https://example.com/";
 
@@ -71,11 +74,14 @@ function ipc(machine, method, params = {}, timeoutMs = 400_000) {
       if (nl < 0) return;
       clearTimeout(timer);
       s.end();
-      const r = JSON.parse(buf.slice(0, nl));
+      // A seed is a 64-bit integer, past what a JS number holds exactly: read
+      // as its source text, and written back below as a BigInt.
+      const r = JSON.parse(buf.slice(0, nl), (k, v, c) => (k === "fp_seed" && c?.source ? BigInt(c.source) : v));
       if (r.err !== undefined) reject(new Error(`${method}: ${typeof r.err === "string" ? r.err : JSON.stringify(r.err)}`));
       else resolve(r.ok);
     });
-    s.write(JSON.stringify({ id: 1, method, params }) + "\n");
+    s.write(JSON.stringify({ id: 1, method, params }, (k, v) => (typeof v === "bigint" ? `__big:${v}` : v))
+      .replace(/"__big:(-?\d+)"/g, "$1") + "\n");
   });
 }
 
@@ -262,6 +268,7 @@ async function launch(t, machine) {
       lock_token: grant.lock_token,
       profile_key: t.profileKey,
       cdp: true,
+      headless: HEADLESS,
     });
   } catch (e) {
     await api("POST", `/v1/profiles/${t.profileId}/unlock`, t.tokens[machine], { lock_token: grant.lock_token }).catch(() => {});
@@ -419,7 +426,7 @@ async function main() {
   console.log("== 1. A opens it for the first time, does some work, closes it with the agent");
   let a = await launch(t, "A");
   step({ step: "A launch", took: secs(a.took), pull: a.pulled.replace(/.*INFO /, "") });
-  if (process.platform === "darwin") {
+  if (process.platform === "darwin" && !HEADLESS) {
     // dock.rs: the core runs from a copy named after the profile.
     const { execFileSync } = await import("node:child_process");
     const dock = execFileSync("osascript", ["-e", 'tell application "System Events" to get name of every UI element of list 1 of process "Dock"']).toString();
@@ -573,6 +580,17 @@ async function main() {
       v1 = await serverVersion(t);
     }
     claim(v1 !== v0, "closing after the warm-up pushed the session");
+    // The new version is on the server a moment before the lock comes back:
+    // the agent pushes, then unlocks. A launch in between is refused "locked"
+    // (seen headless, 13.12.2026, where the close is quicker).
+    for (let i = 0; i < 40; i++) {
+      const free = await lock(t, "B").then(
+        async (g) => { await api("POST", `/v1/profiles/${t.profileId}/unlock`, t.tokens.B, { lock_token: g.lock_token }); return true; },
+        () => false,
+      );
+      if (free) break;
+      await sleep(250);
+    }
     const b8 = await launch(t, "B");
     const { cookies } = await b8.cdp.send("Storage.getCookies");
     claim(cookies.some((k) => k.name === "fury_warm"), "B has the cookie the warm-up collected on A");
@@ -599,6 +617,62 @@ async function main() {
     const listed = (await api("GET", "/v1/proxies", t.tokens.A)).find((p) => p.id === t.proxyServerId);
     claim(listed?.added_by === me.email, `added_by names its author (${listed?.added_by})`);
     claim(listed?.may_change === true, "its author, an owner, may change it");
+  }
+
+  console.log("\n== 11. A moves the team profile to itself: same machine, same session, out of the team");
+  {
+    // What commands.rs::take_profile does (13.12.2026): the team's lock, the
+    // agent's profile.takeFromTeam with the record the window builds from the
+    // launch spec, the lock back, then the profile into the team's trash. A
+    // last held the version before B's, so its bundle comes from the server.
+    const grant = await lock(t, "A");
+    const spec = grant.spec;
+    const seed = BigInt.asIntN(64, BigInt("0x" + spec.fp_seed));
+    let taken;
+    try {
+      taken = await ipc("A", "profile.takeFromTeam", {
+        remote_id: t.profileId,
+        project_id: null,
+        profile: {
+          id: "", project_id: null, name: spec.name, notes: "moved by e2e", tags: ["e2e"], status: "warm",
+          persona_id: spec.persona_id, fp_seed: seed,
+          proxy: {
+            id: "", name: "e2e", kind: "http", host: "127.0.0.1", port: t.proxyPort,
+            username: null, password: null, last_country: null, last_ip: null, rotate_url: null, checker_url: null,
+          },
+          timezone: spec.timezone, languages: spec.languages, overrides: spec.overrides,
+          start_urls: spec.start_urls, last_opened_at: null,
+        },
+        server: { url: SERVER, token: t.tokens.A },
+        profile_key: t.profileKey,
+      });
+    } finally {
+      await api("POST", `/v1/profiles/${t.profileId}/unlock`, t.tokens.A, { lock_token: grant.lock_token }).catch(() => {});
+    }
+    step({ step: "A takes it", from: taken.from, local: taken.id });
+    claim(/server/.test(taken.from), `the newest copy was the server's (${taken.from})`);
+    await api("DELETE", `/v1/profiles/${t.profileId}`, t.tokens.A);
+    const left = await api("GET", `/v1/projects/${t.projectId}/profiles`, t.tokens.A);
+    claim(!left.some((p) => p.id === t.profileId), "it left the team's project");
+    claim(!fs.existsSync(path.join(MACHINES.A.home, "profiles", t.profileId)), "A's team copy is gone");
+    const mine = (await ipc("A", "profiles.list")).find((p) => p.id === taken.id);
+    claim(mine?.name === "e2e team profile" && mine?.notes === "moved by e2e", "it is one of A's own profiles");
+    claim(mine?.persona_id === spec.persona_id && mine?.timezone === spec.timezone, "with the team profile's machine and zone");
+    // The seed as the server holds it, sixteen hex characters, exactly.
+    claim(BigInt.asUintN(64, mine?.fp_seed ?? 0n).toString(16).padStart(16, "0") === spec.fp_seed,
+      `and its seed (${spec.fp_seed})`);
+
+    // Opened as a local profile, in a real browser, on the cookie key it came with.
+    const out = await ipc("A", "profile.launch", { id: taken.id, cdp: true, headless: HEADLESS });
+    const cdp = await Cdp.open(out.ws_endpoint);
+    s = await seen(cdp, "three");
+    claim(s.bookmark && s.cookie && s.storage, `A's own copy has the bookmark, cookie and storage made on A (${JSON.stringify(s)})`);
+    s = await seen(cdp, "two");
+    claim(s.bookmark && s.cookie, `and those made on B (${JSON.stringify(s)})`);
+    const { cookies } = await cdp.send("Storage.getCookies");
+    claim(cookies.some((k) => k.name === "fury_warm"), "and the cookie the warm-up collected");
+    cdp.close();
+    await ipc("A", "profile.stop", { id: taken.id });
   }
 
   console.log(`\n${failed === 0 ? "PASS" : "FAIL"} -- ${passed} ok, ${failed} false`);

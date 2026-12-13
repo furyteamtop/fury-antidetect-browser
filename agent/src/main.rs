@@ -42,6 +42,7 @@ mod syn_shape;
 mod sync;
 #[cfg(test)]
 mod sync_tests;
+mod take;
 #[cfg(test)]
 mod tmp;
 mod unsynced;

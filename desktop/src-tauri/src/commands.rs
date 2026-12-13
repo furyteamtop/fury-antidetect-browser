@@ -5046,6 +5046,229 @@ pub async fn upload_profile(
     }))
 }
 
+/// Move a team profile onto this machine: "Move to..." from a team project
+/// to a project here, or to none.
+///
+/// The way back from `upload_profile`, which a tester asked for on
+/// 13.12.2026. The profile keeps what makes it the same account -- persona
+/// and seed, the proxy with its credentials, the browser data with its
+/// cookies -- and leaves the team: it goes to the team's Trash, where an owner
+/// can still bring it back.
+///
+/// Three rights, because the profile leaves the team whole: its cookies
+/// (`export_cookies`), its proxy's password in the clear on this machine
+/// (`reveal_secrets`), and its removal from the team (`delete_profile`). The
+/// server holds none of the keys, so it cannot check the first two itself;
+/// the window can, and is the only place that could hand them over.
+///
+/// The team's lock is held while the bundle comes down, which is also how a
+/// profile a colleague has open is refused rather than taken from under them.
+#[tauri::command]
+pub async fn take_profile(
+    state: State<'_, AppState>,
+    id: String,
+    project_id: Option<String>,
+) -> R<serde_json::Value> {
+    if !team_mode(&state) {
+        return Err(ApiErr::local("This Fury is not connected to a team server."));
+    }
+    let org_key = state.org_key().ok_or_else(|| {
+        ApiErr::local(
+            "This machine is not holding the organisation key, and a team profile cannot be \
+             opened without it.",
+        )
+    })?;
+    let rows = profiles(state.clone(), None, None).await?;
+    let row = rows
+        .into_iter()
+        .find(|p| p.id == id && p.origin == "team")
+        .ok_or_else(|| ApiErr::local("That profile is not in the team's list."))?;
+    let missing: Vec<&str> = ["export_cookies", "reveal_secrets", "delete_profile"]
+        .into_iter()
+        .filter(|need| !row.permissions.iter().any(|p| p == need))
+        .collect();
+    if !missing.is_empty() {
+        return Err(ApiErr::coded(
+            "err.takeNeedsRights",
+            "Moving a profile off the team takes its cookies, its proxy password and its removal \
+             from the team, and your role does not allow all three. An owner or admin can move it.",
+        ));
+    }
+    // A persona a colleague captured has to be here before the profile is.
+    sync_org_personas(&state).await;
+
+    let grant: LockGrant = state
+        .call(
+            reqwest::Method::POST,
+            &format!("/v1/profiles/{id}/lock"),
+            Body::Json(serde_json::json!({
+                "machine_id": state.machine_id(),
+                "machine_name": settings::machine_name(),
+                "force": false,
+            })),
+            true,
+        )
+        .await?;
+    let taken = take_under_lock(&state, &org_key, &grant, &row, project_id).await;
+    // The lock goes back whatever happened, with its token (see upload_profile).
+    let released: R<serde_json::Value> = state
+        .call(
+            reqwest::Method::POST,
+            &format!("/v1/profiles/{id}/unlock"),
+            Body::Json(serde_json::json!({ "lock_token": grant.lock_token })),
+            true,
+        )
+        .await;
+    if let Err(e) = &released {
+        tracing::warn!(error = %e.message, profile = %id, "could not release the lock after moving a profile here");
+    }
+    let mut taken = taken?;
+
+    // Here now, so off the team. Into its Trash rather than gone: a move made
+    // by mistake is one an owner can undo there. A refusal is said, not
+    // swallowed: the profile is then on this machine AND in the team.
+    match state
+        .call::<serde_json::Value>(reqwest::Method::DELETE, &format!("/v1/profiles/{id}"), Body::None, true)
+        .await
+    {
+        Ok(_) => taken["left_team"] = serde_json::json!(true),
+        Err(e) => {
+            tracing::warn!(error = %e.message, profile = %id, "moved here but still in the team");
+            taken["left_team"] = serde_json::json!(false);
+            taken["team_error"] = serde_json::json!(e.message);
+        }
+    }
+    Ok(taken)
+}
+
+async fn take_under_lock(
+    state: &AppState,
+    org_key: &[u8; 32],
+    grant: &LockGrant,
+    row: &UiProfile,
+    project_id: Option<String>,
+) -> R<serde_json::Value> {
+    let spec = &grant.spec;
+    let credentials = crypto::open_proxy_credentials(org_key, &spec.proxy.credentials_enc, &spec.proxy.wrapped_dek)
+        .map_err(|e| ApiErr::local(format!("Could not open this proxy's credentials: {e}")))?;
+    let profile = take_record(spec, &TakenRow::from(row), &credentials)?;
+    let id = spec.profile_id.to_string();
+    let profile_key = crypto::profile_key(org_key, &id);
+    let cookie_key = crypto::cookie_key(&profile_key, &id, spec.wrapped_cookie_key.as_deref())
+        .map_err(|e| ApiErr::local(format!("Could not open this profile's cookie key: {e}")))?;
+    let hex = |k: &[u8; 32]| k.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    Ok(crate::agent::call(
+        "profile.takeFromTeam",
+        serde_json::json!({
+            "remote_id": id,
+            "profile": profile,
+            "project_id": project_id,
+            "server": { "url": state.server_url()?, "token": state.session.token().ok_or_else(unauthenticated)? },
+            "profile_key": hex(&profile_key),
+            "cookie_key": hex(&cookie_key),
+        }),
+    )
+    .await?)
+}
+
+/// What `take_record` reads from the team's list row.
+struct TakenRow {
+    notes: String,
+    tags: Vec<String>,
+    status: String,
+    proxy_name: String,
+}
+
+impl From<&UiProfile> for TakenRow {
+    fn from(p: &UiProfile) -> Self {
+        TakenRow {
+            notes: p.notes.clone(),
+            tags: p.tags.clone(),
+            status: p.status.clone(),
+            proxy_name: p.proxy.as_ref().map(|x| x.name.clone()).unwrap_or_default(),
+        }
+    }
+}
+
+/// The local profile a team profile becomes: the launch spec, which has the
+/// machine, the seed and the exit, plus what a team launch does not need and a
+/// profile here keeps from the list row: notes, tags, stage, the proxy's name.
+fn take_record(
+    spec: &fury_shared::api::LaunchSpec,
+    row: &TakenRow,
+    credentials: &fury_shared::api::ProxyCredentials,
+) -> R<serde_json::Value> {
+    let seed = fury_shared::persona::seed::from_hex(&spec.fp_seed)
+        .ok_or_else(|| ApiErr::local("The server sent a fingerprint seed this version cannot read."))?;
+    Ok(serde_json::json!({
+        "id": "",
+        "project_id": null,
+        "name": spec.name,
+        "notes": row.notes,
+        "tags": row.tags,
+        "status": row.status,
+        "persona_id": spec.persona_id,
+        "fp_seed": fury_shared::persona::seed::to_i64(seed),
+        "proxy": {
+            "id": "",
+            "name": row.proxy_name,
+            "kind": spec.proxy.kind,
+            "host": spec.proxy.host,
+            "port": spec.proxy.port,
+            "username": credentials.username,
+            "password": credentials.password,
+            "last_country": null,
+            "last_ip": null,
+            "rotate_url": null,
+            "checker_url": null,
+        },
+        "timezone": spec.timezone,
+        "languages": spec.languages,
+        "overrides": spec.overrides,
+        "start_urls": spec.start_urls,
+        "last_opened_at": null,
+    }))
+}
+
+#[cfg(test)]
+mod take_tests {
+    use super::*;
+
+    #[test]
+    fn a_team_profile_becomes_a_local_record_with_its_seed_exact() {
+        let spec: fury_shared::api::LaunchSpec = serde_json::from_value(serde_json::json!({
+            "profile_id": "019fd000-0000-7000-8000-000000000001",
+            "name": "Reddit 1",
+            "persona_id": "win11-chrome",
+            // The top bit set: the half of all seeds a numeric conversion loses.
+            "fp_seed": "eeddccbbaa998877",
+            "timezone": null,
+            "languages": ["pl-PL", "pl"],
+            "start_urls": ["https://www.reddit.com/"],
+            "proxy": {
+                "id": "019fd000-0000-7000-8000-000000000002", "kind": "socks5",
+                "host": "10.0.0.1", "port": 1080, "credentials_enc": "00", "wrapped_dek": "00",
+            },
+        }))
+        .unwrap();
+        let row = TakenRow {
+            notes: "warmed".into(),
+            tags: vec!["reddit".into()],
+            status: "warming".into(),
+            proxy_name: "PL exit".into(),
+        };
+        let creds = fury_shared::api::ProxyCredentials { username: Some("u".into()), password: Some("p".into()) };
+        let r = take_record(&spec, &row, &creds).unwrap();
+        assert_eq!(r["fp_seed"].as_i64().map(|v| v as u64), Some(0xeeddccbbaa998877));
+        assert_eq!((r["notes"].as_str(), r["status"].as_str()), (Some("warmed"), Some("warming")));
+        assert_eq!(r["tags"], serde_json::json!(["reddit"]));
+        assert_eq!(r["proxy"]["name"], "PL exit");
+        assert_eq!((r["proxy"]["username"].as_str(), r["proxy"]["password"].as_str()), (Some("u"), Some("p")));
+        assert!(r["timezone"].is_null(), "following the exit stays following the exit");
+        assert_eq!(r["id"], "", "an id of this machine's own is made by the agent");
+    }
+}
+
 #[cfg(test)]
 mod upload_tests {
     use super::*;

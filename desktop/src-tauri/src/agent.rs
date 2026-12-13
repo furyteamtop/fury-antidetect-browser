@@ -156,6 +156,8 @@ fn answer_within(method: &str) -> Duration {
         // did not answer" for a large profile on a slow link while the upload
         // went on.
         "profile.stop" => Duration::from_secs(360),
+        // Moving a team profile here downloads its bundle, as a launch does.
+        "profile.takeFromTeam" => Duration::from_secs(360),
         _ => Duration::from_secs(30),
     }
 }

@@ -723,6 +723,100 @@ impl Agent {
         self.running.lock().await.contains_key(id)
     }
 
+    /// A team profile made into one of this machine's (take.rs). The
+    /// window sends what only it can open -- the profile record with
+    /// its proxy's credentials, the profile key and the cookie key --
+    /// and holds the team's lock for the length of this call, so no
+    /// colleague writes the bundle in between. The window removes the
+    /// profile from the team afterwards; this half never touches the
+    /// server beyond reading the bundle.
+    ///
+    /// A plain fn returning the future already boxed: a future built inside
+    /// `dispatch`, even one handed straight to `Box::pin`, sits in its poll
+    /// frame first, and that frame overflowed a 2 MB test-thread stack in a
+    /// debug build (13.12.2026).
+    fn take_from_team(
+        &self,
+        params: serde_json::Value,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<serde_json::Value>> + Send + '_>> {
+        Box::pin(async move {
+            use serde_json::json;
+            let remote_id = str_param(&params, "remote_id")?;
+            if self.running.lock().await.contains_key(&remote_id) {
+                anyhow::bail!(
+                    "close the profile first: a browser writes its cookie jar on its own \
+                     schedule, and a copy taken mid-run arrives logged out"
+                );
+            }
+            let profile: Profile = serde_json::from_value(
+                params.get("profile").cloned().ok_or_else(|| anyhow::anyhow!("profile is required"))?,
+            )?;
+            let project_id = params.get("project_id").and_then(|v| v.as_str()).map(str::to_string);
+            let profile_key = key_param(&params, "profile_key")?
+                .ok_or_else(|| anyhow::anyhow!("profile_key is required"))?;
+            // Absent: the derivation a team launch makes without one,
+            // right until the organisation's first key rotation.
+            let cookie_key = key_param(&params, "cookie_key")?
+                .unwrap_or_else(|| fury_shared::keys::os_crypt_key(&profile_key, &remote_id));
+            let server: crate::sync::Server = serde_json::from_value(
+                params.get("server").cloned().ok_or_else(|| anyhow::anyhow!("server is required"))?,
+            )?;
+
+            // The newest copy, as a launch would choose it (unsynced.rs):
+            // the one here when it is the server's version or a session the
+            // server never got, else the server's.
+            let cache = paths::profile_dir(&remote_id);
+            let held = crate::unsynced::held(&remote_id);
+            let unsent = crate::unsynced::base(&remote_id);
+            use crate::sync::Fetched;
+            use crate::take::Source;
+            let source = match server.fetch_bundle(&remote_id, held).await? {
+                Fetched::Unchanged(_) => Source::Here(cache.clone()),
+                Fetched::Bundle { version, .. } if held == Some(version) => Source::Here(cache.clone()),
+                Fetched::Bundle { version, .. }
+                    if cache.is_dir()
+                        && crate::unsynced::decide(unsent, version) == crate::unsynced::Pull::KeepLocal =>
+                {
+                    Source::Here(cache.clone())
+                }
+                Fetched::Bundle { bytes, wrapped, .. } => Source::Bundle { bytes, wrapped },
+                Fetched::Nothing if cache.is_dir() && unsent.is_some() => Source::Here(cache.clone()),
+                Fetched::Nothing => Source::Empty,
+            };
+            let from = match &source {
+                Source::Bundle { bytes, .. } => format!("server ({} bytes)", bytes.len()),
+                Source::Here(_) => "this machine".to_string(),
+                Source::Empty => "nothing yet".to_string(),
+            };
+            let name = profile.name.clone();
+            let taken = crate::take::into_store(
+                &self.store,
+                profile,
+                project_id,
+                profile_key,
+                cookie_key,
+                source,
+                paths::profile_dir,
+            )
+            .await?;
+            // The team's copy on this machine is the team's, and the profile
+            // is not the team's any more. Moved already when it was used.
+            if cache.exists() {
+                if let Err(e) = std::fs::remove_dir_all(&cache) {
+                    tracing::warn!(error = %e, dir = %cache.display(), "could not remove the team copy of a moved profile");
+                }
+            }
+            crate::unsynced::forget(&remote_id);
+            tracing::info!(profile = %name, from = %from, local = %taken.id, "took a team profile onto this machine");
+            Ok(json!({
+                "id": taken.id,
+                "files": taken.files,
+                "from": from,
+                "proxy_reused": taken.proxy_reused,
+            }))
+        })
+    }
+
     /// The same dispatch the socket uses, for the local HTTP API.
     ///
     /// Deliberately the same and not a parallel surface: two implementations of
@@ -2786,6 +2880,10 @@ impl Agent {
                     "cookies_refused": rekeyed.as_ref().map(|r| r.refused),
                 }))
             }
+
+            // A team profile made into one of this machine's: see
+            // `take_from_team`, which says why it is not inline.
+            "profile.takeFromTeam" => self.take_from_team(params).await,
 
             "profile.unpack" => {
                 let id = str_param(&params, "id")?;
