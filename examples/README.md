@@ -38,7 +38,7 @@ wrong.
 | | | |
 |---|---|---|
 | `GET`  | `/v1/status`          | is the agent up, and what does it have |
-| `GET`  | `/v1/profiles`        | profiles, with which are running |
+| `GET`  | `/v1/profiles`        | profiles, with which are running; each row has `origin`, `local` or `team` |
 | `GET`  | `/v1/proxies`         | the proxy pool |
 | `GET`  | `/v1/personas`        | the persona catalogue |
 | `POST` | `/v1/profiles/start`  | `{"id": "...", "cdp": true}` |
@@ -117,10 +117,15 @@ languages, a zone, extensions, and at most a machine from the catalogue. The
 seed is new for every profile and cannot be given. Machine settings stay in the
 window.
 
-**Team profiles are opened, not made, here.** Start and stop reach them through
-the Fury window; creating, changing and trashing are for this machine's
-profiles. A team profile is created in the window, where the server and the
-organisation key are.
+**Team profiles are opened, not made, here.** Listing, start and stop reach
+them through the Fury window; creating, changing and trashing are for this
+machine's profiles. A team profile is created in the window, where the server
+and the organisation key are. The window answers while it is open and signed in
+to the team, and only after the person turns on "Let assistants use team
+profiles" on its AI assistants screen; otherwise `GET /v1/profiles` lists this
+machine's profiles alone. A team row is shorter than a local one (no notes, no
+proxy address) and says `can_open` and, when a colleague has it open,
+`in_use_on`.
 
 **CDP is off unless you ask.** `"cdp": true` opens a debugging port on
 localhost; without it there is none. A team server can also forbid it per role,

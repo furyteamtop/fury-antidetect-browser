@@ -438,6 +438,10 @@ async fn call(
             return Ok(serde_json::json!({ "purged": id }));
         }
         "api.extensions" => return Box::pin(extensions(agent, &params)).await,
+        "profiles.list" => {
+            let here = Box::pin(agent.dispatch_public(method, params)).await?;
+            return Ok(with_team(here, crate::mcp::shell_call("team.list", serde_json::json!({})).await));
+        }
         _ => return Box::pin(agent.dispatch_public(method, params)).await,
     };
     let id = params.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
@@ -465,6 +469,33 @@ async fn call(
         );
     }
     Ok(r)
+}
+
+/// `GET /v1/profiles`: this machine's profiles, then the team's, each row
+/// with its `origin`. The team's come from the Fury window, as MCP's list does
+/// (mcp.rs, `fury_list_profiles`), and in the same shape: no notes, no proxy
+/// address, plus `can_open` and `in_use_on`. A tester, 13.12.2026: his
+/// automation tool read this list, saw none of the 19 team profiles it was
+/// meant to run, although start and stop already took their ids.
+///
+/// A window that is closed, signed out or has team profiles closed to scripts
+/// (the AI assistants screen) leaves the team's out and the call succeeds:
+/// the answer stays the array a script already reads, and the local profiles
+/// do not depend on the window.
+fn with_team(here: serde_json::Value, team: anyhow::Result<serde_json::Value>) -> serde_json::Value {
+    let mut rows: Vec<serde_json::Value> = here.as_array().cloned().unwrap_or_default();
+    for r in &mut rows {
+        r["origin"] = serde_json::json!("local");
+    }
+    match team {
+        Ok(serde_json::Value::Array(team)) => rows.extend(team.into_iter().map(|mut r| {
+            r["origin"] = serde_json::json!("team");
+            r
+        })),
+        Ok(_) => {}
+        Err(e) => tracing::debug!("team profiles not listed: {e:#}"),
+    }
+    serde_json::Value::Array(rows)
 }
 
 /// The agent as MCP's backend, so the Local API reuses MCP's proxy lookup and
@@ -736,6 +767,22 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_list_carries_team_profiles_when_the_window_gives_them() {
+        use serde_json::json;
+        let here = json!([{ "id": "l1", "name": "Mine" }]);
+        let both = super::with_team(here.clone(), Ok(json!([{ "id": "t1", "name": "Reddit 1", "can_open": true }])));
+        assert_eq!(
+            both,
+            json!([
+                { "id": "l1", "name": "Mine", "origin": "local" },
+                { "id": "t1", "name": "Reddit 1", "can_open": true, "origin": "team" },
+            ])
+        );
+        let alone = super::with_team(here, Err(anyhow::anyhow!("the Fury window is not open")));
+        assert_eq!(alone, json!([{ "id": "l1", "name": "Mine", "origin": "local" }]), "still the array, local only");
+    }
+
     use super::*;
 
     #[test]
@@ -804,6 +851,7 @@ mod tests {
                 let ok = match (req["method"].as_str(), req["params"]["id"].as_str()) {
                     (Some("team.launch"), Some("busy")) => serde_json::json!({ "already_open": true }),
                     (Some("team.launch"), _) => serde_json::json!({ "pid": 7, "ws_endpoint": "ws://127.0.0.1:9/x", "relay_port": 5 }),
+                    (Some("team.list"), _) => serde_json::json!([{ "id": "t1", "name": "Reddit 1", "can_open": true }]),
                     _ => serde_json::json!({ "stopped": true }),
                 };
                 let mut bytes = serde_json::to_vec(&serde_json::json!({ "id": req["id"], "ok": ok })).unwrap();
@@ -848,6 +896,16 @@ mod tests {
             .to_string();
         let _ = super::call(&agent, "profile.stop", serde_json::json!({ "id": local })).await;
         assert_eq!(seen.lock().unwrap().len(), 3, "a local profile never asks the window");
+
+        // The list a script reads has both, each with where it lives.
+        let list = super::call(&agent, "profiles.list", serde_json::json!({})).await.unwrap();
+        let rows: Vec<(&str, &str)> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["id"].as_str().unwrap(), p["origin"].as_str().unwrap()))
+            .collect();
+        assert_eq!(rows, [(local.as_str(), "local"), ("t1", "team")], "{list}");
 
         window.abort();
         unsafe {
@@ -990,6 +1048,8 @@ mod tests {
         };
         let r = http("POST", "/v1/profiles", json!({ "name": "Wire" }).to_string(), false).await;
         assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"created\""), "{r}");
+        let r = http("GET", "/v1/profiles", String::new(), false).await;
+        assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"origin\":\"local\""), "no window here, local rows: {r}");
         let r = http("GET", "/v1/templates", String::new(), false).await;
         assert!(r.starts_with("HTTP/1.1 200") && r.contains("Shops"), "{r}");
         let r = http("POST", "/v1/profiles/update", json!({ "id": "nope" }).to_string(), false).await;
