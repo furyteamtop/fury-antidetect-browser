@@ -129,14 +129,36 @@ pub enum Upstream {
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How long to wait for the proxy to answer its own protocol's greeting, once
-/// the socket is open.
+/// the socket is open: the TLS handshake with an `https://` proxy, the SOCKS5
+/// greeting and login.
 ///
 /// Shorter than the connect, and deliberately: a SOCKS5 server replies to a
 /// three-byte greeting within one round trip, and an HTTP proxy that received
 /// that greeting is sitting there waiting for a request line that will never
 /// come. Silence here is evidence about what the far end is, which is why the
 /// timeout produces [`RelayError::WrongProtocol`] rather than "unreachable".
+///
+/// NOT the wait for the CONNECT's answer, which is [`TUNNEL_TIMEOUT`].
 const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// How long to wait for the proxy to answer a CONNECT, HTTP or SOCKS5.
+///
+/// A proxy answers a CONNECT only once it has reached the site itself, so this
+/// wait is the proxy's own connection to the destination, and a slow route
+/// from the exit to one host is not evidence about anything on our side. It
+/// used to sit under [`HANDSHAKE_TIMEOUT`], and that cost a tester reCAPTCHA
+/// (14.12.2026): his proxy took longer than 8 s to reach `www.gstatic.com`,
+/// the relay gave up on every try with "not a HTTP proxy" over a proxy that
+/// was carrying the rest of Facebook, and the same profile on the same proxy
+/// in Octo showed the captcha. Octo's browser talks to the proxy directly.
+///
+/// Thirty seconds because that is what Chrome gives a proxy tunnel on the
+/// desktop (`kHttpProxyConnectJobTunnelTimeout` in
+/// net/http/http_proxy_connect_job.cc, `kSOCKSConnectJobTimeout` in
+/// net/socket/socks_connect_job.cc; ten on Android). The browser waits that
+/// long for the relay's own answer, so waiting longer upstream would wait for
+/// nobody, and waiting less refuses what a plain Chrome on this proxy loads.
+const TUNNEL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum RelayError {
@@ -188,6 +210,10 @@ pub struct Relay {
     /// Lets a check reach a checker on the operator's own network. Never set
     /// for a profile; see `is_local_target` in `handle_client`.
     allow_local: bool,
+    /// How long a CONNECT may wait for the proxy's answer. [`TUNNEL_TIMEOUT`]
+    /// for a profile; shorter for `explain`, which runs inside a bound of its
+    /// own and is asked about a fast checker rather than any site.
+    tunnel_timeout: std::time::Duration,
 }
 
 impl Relay {
@@ -197,7 +223,14 @@ impl Relay {
         let token: String = (0..16)
             .map(|_| format!("{:02x}", rand::random::<u8>()))
             .collect();
-        Self { upstream, blocked: Default::default(), token, port: Default::default(), allow_local: false }
+        Self {
+            upstream,
+            blocked: Default::default(),
+            token,
+            port: Default::default(),
+            allow_local: false,
+            tunnel_timeout: TUNNEL_TIMEOUT,
+        }
     }
 
     /// For a check, not a profile: an IP checker the operator runs on their
@@ -461,8 +494,10 @@ impl Relay {
             } => {
                 let s = connect_upstream(phost, *pport).await?;
                 let mut s = handshake("HTTPS", tls_to_proxy(s, phost)).await?;
-                handshake(
-                    "HTTP",
+                awaiting_tunnel(
+                    self.tunnel_timeout,
+                    host,
+                    port,
                     http_connect(&mut s, host, port, auth.as_ref()),
                 )
                 .await?;
@@ -475,8 +510,10 @@ impl Relay {
                 tls: false,
             } => {
                 let mut s = connect_upstream(phost, *pport).await?;
-                handshake(
-                    "HTTP",
+                awaiting_tunnel(
+                    self.tunnel_timeout,
+                    host,
+                    port,
                     http_connect(&mut s, host, port, auth.as_ref()),
                 )
                 .await?;
@@ -488,11 +525,7 @@ impl Relay {
                 auth,
             } => {
                 let mut s = connect_upstream(phost, *pport).await?;
-                handshake(
-                    "SOCKS5",
-                    socks5_connect(&mut s, host, port, auth.as_ref()),
-                )
-                .await?;
+                socks5_connect(&mut s, host, port, auth.as_ref(), self.tunnel_timeout).await?;
                 Ok(Conn::Tcp(s))
             }
             // Mihomo on loopback, started for this node if it is not running.
@@ -505,7 +538,7 @@ impl Relay {
                 })?;
                 let auth = Credentials { username: socks.username, password: socks.password };
                 let mut s = connect_upstream("127.0.0.1", socks.port).await?;
-                handshake("SOCKS5", socks5_connect(&mut s, host, port, Some(&auth))).await?;
+                socks5_connect(&mut s, host, port, Some(&auth), self.tunnel_timeout).await?;
                 Ok(Conn::Tcp(s))
             }
             // No handshake: there is no proxy to greet. But this is the one
@@ -642,7 +675,10 @@ pub async fn explain(upstream: Upstream, endpoint: &str) -> Option<RelayError> {
     let url = reqwest::Url::parse(endpoint).ok()?;
     let host = url.host_str()?.to_string();
     let port = url.port_or_known_default()?;
-    let relay = Relay::new(upstream).reaching_local();
+    let mut relay = Relay::new(upstream).reaching_local();
+    // Inside the twenty seconds below, so a CONNECT the proxy never answers
+    // still comes back as a sentence rather than as nothing.
+    relay.tunnel_timeout = HANDSHAKE_TIMEOUT;
     match tokio::time::timeout(std::time::Duration::from_secs(20), relay.dial(&host, port)).await {
         Ok(Err(e)) => Some(e),
         _ => None,
@@ -758,6 +794,31 @@ async fn handshake<T>(
                  kind behaves exactly like this — it is still waiting for the protocol it \
                  does speak",
                 HANDSHAKE_TIMEOUT.as_secs()
+            ),
+        }),
+    }
+}
+
+/// Wait for the proxy to answer a CONNECT to `host:port`, within `limit`.
+///
+/// Silence here says the proxy has not reached the site yet, not what kind of
+/// proxy it is: the greeting, where silence does say that, is behind
+/// [`handshake`]. An HTTP CONNECT has no greeting before it, so for HTTP the
+/// sentence leaves both readings open.
+async fn awaiting_tunnel<T>(
+    limit: std::time::Duration,
+    host: &str,
+    port: u16,
+    f: impl std::future::Future<Output = Result<T, RelayError>>,
+) -> Result<T, RelayError> {
+    match tokio::time::timeout(limit, f).await {
+        Ok(r) => r,
+        Err(_) => Err(RelayError::ConnectRejected {
+            target: format!("{host}:{port}"),
+            reason: format!(
+                "no answer within {} s. The proxy took the request and did not reach the site \
+                 in that time (or it does not speak the protocol its address claims)",
+                limit.as_secs()
             ),
         }),
     }
@@ -918,12 +979,21 @@ async fn answers_socks5(host: &str, port: u16) -> bool {
 // SOCKS5 (RFC 1928 + RFC 1929)
 // ---------------------------------------------------------------------------
 
+/// The greeting and login within [`HANDSHAKE_TIMEOUT`], where silence means
+/// the far end is not a SOCKS5 server; then the CONNECT within `tunnel`, where
+/// it means the proxy has not reached the site yet.
 async fn socks5_connect(
     s: &mut TcpStream,
     host: &str,
     port: u16,
     auth: Option<&Credentials>,
+    tunnel: std::time::Duration,
 ) -> Result<(), RelayError> {
+    handshake("SOCKS5", socks5_greet(s, auth)).await?;
+    awaiting_tunnel(tunnel, host, port, socks5_request(s, host, port)).await
+}
+
+async fn socks5_greet(s: &mut TcpStream, auth: Option<&Credentials>) -> Result<(), RelayError> {
     // Greeting. Offer no-auth and username/password.
     let methods: &[u8] = if auth.is_some() { &[0x00, 0x02] } else { &[0x00] };
     let mut greeting = vec![0x05, methods.len() as u8];
@@ -977,7 +1047,10 @@ async fn socks5_connect(
         0xff if auth.is_some() => return Err(RelayError::NoLoginAccepted),
         _ => return Err(RelayError::AuthRejected),
     }
+    Ok(())
+}
 
+async fn socks5_request(s: &mut TcpStream, host: &str, port: u16) -> Result<(), RelayError> {
     // CONNECT with ATYP=domain. Sending the hostname rather than an address is
     // what makes this SOCKS5h: the proxy resolves, so DNS never leaks locally.
     let host_bytes = host.as_bytes();
@@ -1906,12 +1979,94 @@ mod tests {
         // fire first and the test would pass for the wrong reason.
         let mut s = TcpStream::connect((host.as_str(), port)).await.unwrap();
 
-        match handshake("SOCKS5", socks5_connect(&mut s, "example.com", 443, None)).await {
+        match socks5_connect(&mut s, "example.com", 443, None, TUNNEL_TIMEOUT).await {
             Err(RelayError::WrongProtocol { expected, saw }) => {
                 assert_eq!(expected, "SOCKS5");
                 assert!(saw.contains("said nothing"), "{saw}");
             }
             other => panic!("expected the handshake to give up, got {other:?}"),
+        }
+    }
+
+    /// A proxy that answers its greeting at once and the CONNECT only after
+    /// `delay`, as a proxy does whose route to the site is slow. `None` never
+    /// answers the CONNECT at all.
+    async fn slow_tunnel_proxy(socks: bool, delay: Option<std::time::Duration>) -> (String, u16) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            if let Ok((mut s, _)) = l.accept().await {
+                let mut buf = [0u8; 1024];
+                if socks {
+                    let _ = s.read(&mut buf).await; // greeting
+                    let _ = s.write_all(&[0x05, 0x00]).await;
+                }
+                let _ = s.read(&mut buf).await; // CONNECT
+                match delay {
+                    Some(d) => tokio::time::sleep(d).await,
+                    None => std::future::pending::<()>().await,
+                }
+                let reply: &[u8] = if socks {
+                    &[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0]
+                } else {
+                    b"HTTP/1.1 200 Connection established\r\n\r\n"
+                };
+                let _ = s.write_all(reply).await;
+                std::future::pending::<()>().await;
+            }
+        });
+        ("127.0.0.1".to_string(), port)
+    }
+
+    /// The tester's captcha (14.12.2026): the proxy took longer than eight
+    /// seconds to reach www.gstatic.com and the relay refused the tunnel. A
+    /// CONNECT answered after the greeting's limit is still a tunnel, over
+    /// HTTP and over SOCKS5 alike.
+    ///
+    /// Real time, nine seconds, both at once: under a paused clock the runtime
+    /// sits idle while the fake proxy's read is still on the wire, jumps
+    /// straight to the relay's own timer, and the test fails for a reason the
+    /// relay does not have.
+    #[tokio::test]
+    async fn a_proxy_slow_to_reach_the_site_still_gets_its_tunnel() {
+        let slow = Some(HANDSHAKE_TIMEOUT + std::time::Duration::from_secs(1));
+        let (host, port) = slow_tunnel_proxy(false, slow).await;
+        let http = Relay::new(Upstream::Http { host, port, auth: None, tls: false });
+        let (host, port) = slow_tunnel_proxy(true, slow).await;
+        let socks = Relay::new(Upstream::Socks5 { host, port, auth: None });
+        let (h, s) = tokio::join!(http.dial("www.gstatic.com", 443), socks.dial("www.gstatic.com", 443));
+        if let Err(e) = h {
+            panic!("HTTP: {e:?}");
+        }
+        if let Err(e) = s {
+            panic!("SOCKS5: {e:?}");
+        }
+    }
+
+    /// And a CONNECT that is never answered ends at the relay's limit, named as
+    /// a CONNECT that went unanswered: the proxy spoke HTTP on every other
+    /// request, so "not a HTTP proxy" sent whoever read it the wrong way. The
+    /// limit is shortened here; its value is the constant's business.
+    #[tokio::test]
+    async fn an_unanswered_connect_gives_up_and_says_so() {
+        for socks in [false, true] {
+            let (host, port) = slow_tunnel_proxy(socks, None).await;
+            let upstream = if socks {
+                Upstream::Socks5 { host, port, auth: None }
+            } else {
+                Upstream::Http { host, port, auth: None, tls: false }
+            };
+            let mut relay = Relay::new(upstream);
+            relay.tunnel_timeout = std::time::Duration::from_secs(1);
+            match relay.dial("www.gstatic.com", 443).await {
+                Err(RelayError::ConnectRejected { target, reason }) => {
+                    assert_eq!(target, "www.gstatic.com:443");
+                    assert!(reason.contains("no answer within 1 s"), "{reason}");
+                }
+                Err(other) => panic!("socks={socks}: expected an unanswered CONNECT, got {other:?}"),
+                Ok(_) => panic!("socks={socks}: a proxy that never answered gave a tunnel"),
+            }
         }
     }
 
