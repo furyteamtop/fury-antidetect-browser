@@ -174,6 +174,8 @@ export const ar: Record<Key, string> = {
   "auto.preset.storeTitle": "8 متاجر إلكترونية كبيرة",
   "auto.preset.techTitle": "9 مواقع تقنية ومرجعية",
   "auto.preset.allTitle": "المواقع الـ 25 كلها: أخبار ومتاجر وتقنية",
+  "auto.preset.big": "قاعدة كبيرة ({n})",
+  "auto.preset.bigTitle": "{n} موقعًا شائعًا: بحث وتواصل وفيديو وأخبار ومتاجر، ومواقع محلية من DE وFR وNL وAU وRU",
   "auto.clear": "مسح",
   "auto.clearUrls": "مسح العناوين",
   "auto.urlsPlaceholder": "اختر مجموعة أعلاه أو أدخل العناوين، عنوانًا في كل سطر",

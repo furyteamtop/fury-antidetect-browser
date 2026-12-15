@@ -174,6 +174,8 @@ export const id: Record<Key, string> = {
   "auto.preset.storeTitle": "8 toko online besar",
   "auto.preset.techTitle": "9 situs teknologi dan referensi",
   "auto.preset.allTitle": "Semua 25 situs: berita, toko, dan teknologi",
+  "auto.preset.big": "Basis besar ({n})",
+  "auto.preset.bigTitle": "{n} situs populer: pencarian, sosial, video, berita, toko, plus situs lokal DE, FR, NL, AU, dan RU",
   "auto.clear": "Hapus",
   "auto.clearUrls": "Hapus URL",
   "auto.urlsPlaceholder": "Pilih preset di atas atau masukkan URL, satu per baris",

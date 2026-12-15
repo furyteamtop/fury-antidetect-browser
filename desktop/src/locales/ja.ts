@@ -174,6 +174,8 @@ export const ja: Record<Key, string> = {
   "auto.preset.storeTitle": "大手ネットショップ 8 件",
   "auto.preset.techTitle": "テック・参考サイト 9 件",
   "auto.preset.allTitle": "全 25 サイト：ニュース、ショップ、テック",
+  "auto.preset.big": "大規模リスト ({n})",
+  "auto.preset.bigTitle": "人気サイト {n} 件：検索、SNS、動画、ニュース、ショップ、さらに DE・FR・NL・AU・RU のローカルサイト",
   "auto.clear": "クリア",
   "auto.clearUrls": "URL をクリア",
   "auto.urlsPlaceholder": "上でプリセットを選ぶか、URL を1行に1つずつ入力",

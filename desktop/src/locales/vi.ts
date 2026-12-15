@@ -174,6 +174,8 @@ export const vi: Record<Key, string> = {
   "auto.preset.storeTitle": "8 cửa hàng trực tuyến lớn",
   "auto.preset.techTitle": "9 trang công nghệ và tra cứu",
   "auto.preset.allTitle": "Cả 25 trang: tin tức, cửa hàng và công nghệ",
+  "auto.preset.big": "Bộ lớn ({n})",
+  "auto.preset.bigTitle": "{n} trang phổ biến: tìm kiếm, mạng xã hội, video, tin tức, cửa hàng và trang địa phương DE, FR, NL, AU, RU",
   "auto.clear": "Xóa",
   "auto.clearUrls": "Xóa các URL",
   "auto.urlsPlaceholder": "Chọn bộ mẫu ở trên hoặc nhập URL, mỗi dòng một URL",

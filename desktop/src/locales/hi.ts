@@ -174,6 +174,8 @@ export const hi: Record<Key, string> = {
   "auto.preset.storeTitle": "8 बड़ी ऑनलाइन दुकानें",
   "auto.preset.techTitle": "9 टेक और संदर्भ साइटें",
   "auto.preset.allTitle": "सभी 25 साइटें: समाचार, दुकानें और टेक",
+  "auto.preset.big": "बड़ा संग्रह ({n})",
+  "auto.preset.bigTitle": "{n} लोकप्रिय साइटें: सर्च, सोशल, वीडियो, समाचार, दुकानें, साथ में DE, FR, NL, AU और RU की स्थानीय साइटें",
   "auto.clear": "साफ़ करें",
   "auto.clearUrls": "URL साफ़ करें",
   "auto.urlsPlaceholder": "ऊपर कोई प्रीसेट चुनें या URL डालें, हर लाइन में एक",

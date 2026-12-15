@@ -174,6 +174,8 @@ export const de: Record<Key, string> = {
   "auto.preset.storeTitle": "8 große Onlineshops",
   "auto.preset.techTitle": "9 Technik- und Nachschlageseiten",
   "auto.preset.allTitle": "Alle 25 Seiten: Nachrichten, Shops und Technik",
+  "auto.preset.big": "Große Basis ({n})",
+  "auto.preset.bigTitle": "{n} beliebte Seiten: Suche, Social Media, Video, Nachrichten, Shops sowie lokale Seiten aus DE, FR, NL, AU und RU",
   "auto.clear": "Leeren",
   "auto.clearUrls": "URLs leeren",
   "auto.urlsPlaceholder": "Oben eine Vorlage wählen oder URLs eingeben, eine pro Zeile",

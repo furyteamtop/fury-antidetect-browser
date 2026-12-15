@@ -174,6 +174,8 @@ export const ko: Record<Key, string> = {
   "auto.preset.storeTitle": "대형 온라인 쇼핑몰 8곳",
   "auto.preset.techTitle": "기술 및 참고 사이트 9곳",
   "auto.preset.allTitle": "25개 사이트 전체: 뉴스, 쇼핑, 기술",
+  "auto.preset.big": "대형 목록 ({n})",
+  "auto.preset.bigTitle": "인기 사이트 {n}개: 검색, 소셜, 동영상, 뉴스, 쇼핑, 그리고 DE, FR, NL, AU, RU 현지 사이트",
   "auto.clear": "지우기",
   "auto.clearUrls": "URL 지우기",
   "auto.urlsPlaceholder": "위에서 프리셋을 고르거나 URL을 한 줄에 하나씩 입력하세요",

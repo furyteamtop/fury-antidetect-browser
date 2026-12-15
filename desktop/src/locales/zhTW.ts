@@ -173,6 +173,8 @@ export const zhTW: Record<Key, string> = {
   "auto.preset.storeTitle": "8 個大型網店",
   "auto.preset.techTitle": "9 個科技與參考網站",
   "auto.preset.allTitle": "全部 25 個網站：新聞、商店和科技",
+  "auto.preset.big": "大型網站庫 ({n})",
+  "auto.preset.bigTitle": "{n} 個熱門網站：搜尋、社群、影音、新聞、商店，以及德國、法國、荷蘭、澳洲和俄羅斯的在地網站",
   "auto.clear": "清除",
   "auto.clearUrls": "清除網址",
   "auto.urlsPlaceholder": "在上方選擇預設，或輸入網址，每行一個",

@@ -174,6 +174,8 @@ export const uk: Record<Key, string> = {
   "auto.preset.storeTitle": "8 великих інтернет-магазинів",
   "auto.preset.techTitle": "9 сайтів про техніку та довідкових",
   "auto.preset.allTitle": "Усі 25 сайтів: новини, магазини й техніка",
+  "auto.preset.big": "Велика база ({n})",
+  "auto.preset.bigTitle": "{n} популярних сайтів: пошук, соцмережі, відео, новини, магазини, а також місцеві сайти DE, FR, NL, AU і RU",
   "auto.clear": "Очистити",
   "auto.clearUrls": "Очистити адреси",
   "auto.urlsPlaceholder": "Виберіть набір вище або введіть адреси, по одній у рядку",

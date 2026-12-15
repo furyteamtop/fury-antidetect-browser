@@ -174,6 +174,8 @@ export const tr: Record<Key, string> = {
   "auto.preset.storeTitle": "8 büyük çevrimiçi mağaza",
   "auto.preset.techTitle": "9 teknoloji ve başvuru sitesi",
   "auto.preset.allTitle": "25 sitenin tümü: haberler, mağazalar ve teknoloji",
+  "auto.preset.big": "Büyük liste ({n})",
+  "auto.preset.bigTitle": "{n} popüler site: arama, sosyal medya, video, haber, mağazalar ve DE, FR, NL, AU, RU yerel siteleri",
   "auto.clear": "Temizle",
   "auto.clearUrls": "Adresleri temizle",
   "auto.urlsPlaceholder": "Yukarıdan bir set seçin veya adresleri satır başına bir tane girin",

@@ -11,6 +11,8 @@ import {
   type RunAutomationRequest,
 } from "../api";
 import { useI18n } from "../i18n";
+import { fieldTypes, keepableValues, loadForm, saveForm } from "../automationForm";
+import { WARMUP_BIG_BASE } from "../warmupSites";
 
 export const DEMO_URL_PRESETS: Record<string, string[]> = {
   news: [
@@ -91,17 +93,22 @@ export function AutomationRunDialog({
     return profiles.length > 0 ? [profiles[0].id] : [];
   });
 
+  // What the operator typed last time for this automation (tester, 15.12:
+  // a pasted site list was gone on the next opening).
+  const [remembered] = useState(() => loadForm(manifest.id));
+  const [types] = useState(() => fieldTypes(manifest.inputs));
+
   // Proxy settings
-  const [proxyMode, setProxyMode] = useState<"profile" | "bulk" | "direct">("profile");
+  const [proxyMode, setProxyMode] = useState<"profile" | "bulk" | "direct">(remembered.proxyMode ?? "profile");
   const [bulkProxies, setBulkProxies] = useState("");
 
   // Standard script parameters
-  const [concurrency, setConcurrency] = useState<number | "">(1);
-  const [runCount, setRunCount] = useState<number | "">(3);
-  const [minDwell, setMinDwell] = useState<number | "">(12);
-  const [maxDwell, setMaxDwell] = useState<number | "">(25);
-  const [customUrls, setCustomUrls] = useState("");
-  const [background, setBackground] = useState(false);
+  const [concurrency, setConcurrency] = useState<number | "">(remembered.concurrency ?? 1);
+  const [runCount, setRunCount] = useState<number | "">(remembered.runCount ?? 3);
+  const [minDwell, setMinDwell] = useState<number | "">(remembered.minDwell ?? 12);
+  const [maxDwell, setMaxDwell] = useState<number | "">(remembered.maxDwell ?? 25);
+  const [customUrls, setCustomUrls] = useState(remembered.customUrls ?? "");
+  const [background, setBackground] = useState(remembered.background ?? false);
 
   // Dynamic custom values for inputs declared in manifest.inputs
   const [customValues, setCustomValues] = useState<Record<string, any>>(() => {
@@ -119,8 +126,21 @@ export function AutomationRunDialog({
       }
     };
     extractDefaults(manifest.inputs);
-    return initial;
+    return { ...initial, ...keepableValues(remembered.customValues ?? {}, types) };
   });
+
+  useEffect(() => {
+    saveForm(manifest.id, {
+      customUrls,
+      runCount,
+      concurrency,
+      minDwell,
+      maxDwell,
+      background,
+      proxyMode: proxyMode === "bulk" ? undefined : proxyMode,
+      customValues: keepableValues(customValues, types),
+    });
+  }, [manifest.id, types, customUrls, runCount, concurrency, minDwell, maxDwell, background, proxyMode, customValues]);
 
   const setCustomField = (key: string, value: any) => {
     setCustomValues((prev) => ({ ...prev, [key]: value }));
@@ -337,6 +357,15 @@ export function AutomationRunDialog({
                   title={t("auto.preset.allTitle")}
                 >
                   {t("auto.preset.all")}
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  style={{ fontSize: "0.76em", padding: "2px 8px", borderRadius: 4 }}
+                  onClick={() => setCustomField(key, WARMUP_BIG_BASE.join("\n"))}
+                  title={t("auto.preset.bigTitle", { n: WARMUP_BIG_BASE.length })}
+                >
+                  {t("auto.preset.big", { n: WARMUP_BIG_BASE.length })}
                 </button>
                 {rawText.trim() && (
                   <button
@@ -756,6 +785,15 @@ export function AutomationRunDialog({
                       title={t("auto.preset.allTitle")}
                     >
                       {t("auto.preset.all")}
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost"
+                      style={{ fontSize: "0.76em", padding: "2px 8px", borderRadius: 4 }}
+                      onClick={() => setCustomUrls(WARMUP_BIG_BASE.join("\n"))}
+                      title={t("auto.preset.bigTitle", { n: WARMUP_BIG_BASE.length })}
+                    >
+                      {t("auto.preset.big", { n: WARMUP_BIG_BASE.length })}
                     </button>
                     {customUrls.trim() && (
                       <button
