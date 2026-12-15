@@ -19,7 +19,7 @@ index 32364aef25..6c7a7b6be1 100644
  
 +  // This gate precedes the platform cache, including local() / unique-name
 +  // lookups and availability checks that never pass through GetFontData().
-+  if (creation_params.CreationType() == kCreateFontByFamily &&
++  if (creation_params.CreationType() == FontFaceCreationType::kFamily &&
 +      fury_internal::ShouldHideFont(creation_params.Family(),
 +                                    alternate_font_name)) {
 +    return nullptr;
