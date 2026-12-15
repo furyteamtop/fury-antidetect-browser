@@ -21,7 +21,7 @@ index 5385d55418..d8f68b8d1c 100644
    "+components/unexportable_keys",
    "+crypto",
 diff --git a/net/http/http_util.cc b/net/http/http_util.cc
-index 1463d134da..d96417ef90 100644
+index 1463d134da..152f17e22a 100644
 --- a/net/http/http_util.cc
 +++ b/net/http/http_util.cc
 @@ -7,6 +7,9 @@
@@ -34,7 +34,7 @@ index 1463d134da..d96417ef90 100644
  #include <algorithm>
  #include <array>
  #include <limits>
-@@ -894,12 +897,32 @@ std::string HttpUtil::ExpandLanguageList(std::string_view language_prefs) {
+@@ -894,12 +897,35 @@ std::string HttpUtil::ExpandLanguageList(std::string_view language_prefs) {
  // we may have to make it more robust.
  std::string HttpUtil::GenerateAcceptLanguageHeader(
      std::string_view raw_language_list) {
@@ -64,7 +64,10 @@ index 1463d134da..d96417ef90 100644
    const unsigned int kQvalueDecrement10 = 1;
    unsigned int qvalue10 = 10;
 -  base::StringViewTokenizer t(raw_language_list, ",");
-+  base::StringViewTokenizer t(language_list, ",");
++  // 159 deletes the tokenizer's constructor from a temporary string_view,
++  // which is what a std::string argument becomes.
++  const std::string_view language_view(language_list);
++  base::StringViewTokenizer t(language_view, ",");
    std::string lang_list_with_q;
    while (t.GetNext()) {
      std::string_view language = t.token_piece();
