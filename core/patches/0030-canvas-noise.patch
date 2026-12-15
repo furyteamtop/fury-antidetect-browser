@@ -415,7 +415,7 @@ index 04f229e36d..52d2b14f29 100644
  }
  
  void Canvas2DRecorderContext::ClearCanvas(gfx::Size size) {
-@@ -870,6 +884,163 @@ void Canvas2DRecorderContext::ResetInternal() {
+@@ -870,6 +884,165 @@ void Canvas2DRecorderContext::ResetInternal() {
    }
  }
  
@@ -506,9 +506,6 @@ index 04f229e36d..52d2b14f29 100644
 +bool Canvas2DRecorderContext::FuryExactSource(CanvasImageSource* source,
 +                                              Image* image,
 +                                              const gfx::Rect& source_rect) {
-+  if (source->IsImageElement()) {
-+    return image && image->IsBitmapImage();
-+  }
 +  if (source->IsImageBitmap()) {
 +    return static_cast<ImageBitmap*>(source)->FuryExact();
 +  }
@@ -523,7 +520,12 @@ index 04f229e36d..52d2b14f29 100644
 +    }
 +    return !host->FuryDirtyIn(source_rect);
 +  }
-+  return false;
++  if (source->IsVideoElement() || source->IsVideoFrame()) {
++    return false;
++  }
++  // 159 dropped IsImageElement(): what is left is <img>, SVG <image> and
++  // CSS images.
++  return image && image->IsBitmapImage();
 +}
 +
 +// static
