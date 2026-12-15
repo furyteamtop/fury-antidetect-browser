@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index f0f529901a..0ebab7f3f2 100644
+index 5386c5281d..2468c4a27b 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -2702,6 +2702,7 @@ source_set("browser") {
+@@ -2701,6 +2701,7 @@ source_set("browser") {
      "//components/enterprise/net/content",
      "//components/facilitated_payments/core/features",
      "//components/feature_engagement",
@@ -11,10 +11,10 @@ index f0f529901a..0ebab7f3f2 100644
      "//components/history_clusters/core",
      "//components/input",
 diff --git a/chrome/browser/DEPS b/chrome/browser/DEPS
-index bc3777062a..b1427a2acc 100644
+index aa0afc501e..e0337af6a9 100644
 --- a/chrome/browser/DEPS
 +++ b/chrome/browser/DEPS
-@@ -255,6 +255,7 @@ include_rules = [
+@@ -250,6 +250,7 @@ include_rules = [
    "+components/optimization_guide/optimization_guide_internals",
    "+components/origin_gating",
    "+components/origin_trials",
@@ -23,7 +23,7 @@ index bc3777062a..b1427a2acc 100644
    "+components/ownership",
    "+components/page_image_service",
 diff --git a/chrome/browser/renderer_preferences_util.cc b/chrome/browser/renderer_preferences_util.cc
-index 1186e59080..ce5e65c18e 100644
+index 8a64a3bcb6..cad23bd019 100644
 --- a/chrome/browser/renderer_preferences_util.cc
 +++ b/chrome/browser/renderer_preferences_util.cc
 @@ -16,6 +16,7 @@
@@ -31,10 +31,10 @@ index 1186e59080..ce5e65c18e 100644
  #include "chrome/browser/browser_process.h"
  #include "chrome/browser/net/convert_explicitly_allowed_network_ports_pref.h"
 +#include "components/fury/fury_config.h"
- #include "content/public/browser/reduce_accept_language_utils.h"
  #if BUILDFLAG(IS_CHROMEOS)
  #include "chrome/browser/ash/login/demo_mode/demo_session.h"
-@@ -206,6 +207,73 @@ void UpdateFromSystemSettings(blink::RendererPreferences* prefs,
+ #endif
+@@ -205,6 +206,73 @@ void UpdateFromSystemSettings(blink::RendererPreferences* prefs,
                   &prefs->webrtc_udp_min_port, &prefs->webrtc_udp_max_port);
    prefs->webrtc_local_ips_allowed_urls = GetLocalIpsAllowedUrls(
        pref_service->GetList(prefs::kWebRtcLocalIpsAllowedUrls));

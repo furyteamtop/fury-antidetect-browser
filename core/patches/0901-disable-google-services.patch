@@ -1,8 +1,8 @@
 diff --git a/components/safe_browsing/core/common/safe_browsing_prefs.cc b/components/safe_browsing/core/common/safe_browsing_prefs.cc
-index 3921d014f2..2d201ec0ed 100644
+index 71ef1f8222..28abe4cabd 100644
 --- a/components/safe_browsing/core/common/safe_browsing_prefs.cc
 +++ b/components/safe_browsing/core/common/safe_browsing_prefs.cc
-@@ -275,8 +275,35 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
+@@ -361,8 +361,35 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
        prefs::kSafeBrowsingEsbProtegoPingWithTokenLastLogTime, base::Time());
    registry->RegisterTimePref(
        prefs::kSafeBrowsingEsbProtegoPingWithoutTokenLastLogTime, base::Time());

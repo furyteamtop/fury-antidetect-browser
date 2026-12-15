@@ -13,12 +13,12 @@ index 0000000000..8cc185af8d
 +</dict>
 +</plist>
 diff --git a/chrome/installer/mac/BUILD.gn b/chrome/installer/mac/BUILD.gn
-index dc338faaaf..69864e59e3 100644
+index f3534c84b4..6eda8577a5 100644
 --- a/chrome/installer/mac/BUILD.gn
 +++ b/chrome/installer/mac/BUILD.gn
-@@ -142,6 +142,7 @@ copy("copies") {
-     "$root_out_dir/dmg_tool",
+@@ -144,6 +144,7 @@ copy("copies") {
      "$root_out_dir/hfs_tool",
+     "$root_out_dir/tag",
      "//chrome/app/helper-gpu-entitlements.plist",
 +    "//chrome/app/helper-plugin-entitlements.plist",
      "//chrome/app/helper-renderer-entitlements.plist",
@@ -50,10 +50,10 @@ index 0a3ba9233e..eacace9d74 100644
              '{0.framework_dir}/Helpers/{0.product} Helper (Aperitif).app'.format(
                  config
 diff --git a/content/browser/child_process_host_impl.cc b/content/browser/child_process_host_impl.cc
-index 6bc72f9962..5bcfecaf93 100644
+index b88914c135..8bea78199d 100644
 --- a/content/browser/child_process_host_impl.cc
 +++ b/content/browser/child_process_host_impl.cc
-@@ -96,6 +96,8 @@ base::FilePath ChildProcessHost::GetChildPath(int flags) {
+@@ -98,6 +98,8 @@ base::FilePath ChildProcessHost::GetChildPath(int flags,
          child_suffix = " (Aperitif Renderer)";
        } else if (flags == CHILD_GPU) {
          child_suffix = " (Aperitif GPU)";
@@ -62,7 +62,7 @@ index 6bc72f9962..5bcfecaf93 100644
        } else {
          NOTREACHED();
        }
-@@ -104,6 +106,8 @@ base::FilePath ChildProcessHost::GetChildPath(int flags) {
+@@ -106,6 +108,8 @@ base::FilePath ChildProcessHost::GetChildPath(int flags,
          child_suffix = kMacHelperSuffix_renderer;
        } else if (flags == CHILD_GPU) {
          child_suffix = kMacHelperSuffix_gpu;
@@ -118,7 +118,7 @@ index fee0e6ca01..a30e04e9aa 100644
  
  content_mac_aperitif_helpers = [
 diff --git a/content/public/browser/child_process_host.h b/content/public/browser/child_process_host.h
-index 6bf077b077..9eb8a431ff 100644
+index 27d3d73b82..9fbc94b354 100644
 --- a/content/public/browser/child_process_host.h
 +++ b/content/public/browser/child_process_host.h
 @@ -100,6 +100,13 @@ class CONTENT_EXPORT ChildProcessHost {

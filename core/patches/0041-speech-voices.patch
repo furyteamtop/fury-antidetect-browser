@@ -9,7 +9,7 @@ index a57af57b0a..43716384d8 100644
      "-third_party/blink/renderer/modules",
      "+third_party/blink/renderer/modules/event_modules.h",
 diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis.cc b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
-index 891a81543b..986ff657ea 100644
+index 6c5b40a313..a2881e6a4c 100644
 --- a/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 +++ b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
 @@ -25,6 +25,11 @@

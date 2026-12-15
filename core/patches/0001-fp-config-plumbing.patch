@@ -738,10 +738,10 @@ index 0000000000..1ce61872a2
 +
 +#endif  // COMPONENTS_FURY_FURY_SWITCHES_H_
 diff --git a/content/app/BUILD.gn b/content/app/BUILD.gn
-index d9b662aab3..12737e7a98 100644
+index 822b769d8c..3f23984496 100644
 --- a/content/app/BUILD.gn
 +++ b/content/app/BUILD.gn
-@@ -69,6 +69,7 @@ source_set("content_main_runner_app") {
+@@ -68,6 +68,7 @@ source_set("content_main_runner_app") {
  
    configs += extra_configs
    deps = content_app_deps + [
@@ -750,7 +750,7 @@ index d9b662aab3..12737e7a98 100644
             "//content/browser",
             "//content/gpu:gpu_sources",
 diff --git a/content/app/content_main_runner_impl.cc b/content/app/content_main_runner_impl.cc
-index ea24446519..58d253df70 100644
+index 4b2211e518..fa84b75605 100644
 --- a/content/app/content_main_runner_impl.cc
 +++ b/content/app/content_main_runner_impl.cc
 @@ -61,6 +61,8 @@
@@ -762,7 +762,7 @@ index ea24446519..58d253df70 100644
  #include "components/power_monitor/make_power_monitor_device_source.h"
  #include "components/tracing/common/tracing_switches.h"
  #include "components/variations/net/variations_command_line.h"
-@@ -139,6 +141,9 @@
+@@ -138,6 +140,9 @@
  #include <malloc.h>
  #include <cstring>
  
@@ -772,7 +772,7 @@ index ea24446519..58d253df70 100644
  #include "ui/base/l10n/l10n_util_win.h"
  #include "ui/display/win/dpi.h"
  #elif BUILDFLAG(IS_MAC)
-@@ -920,6 +925,12 @@ int ContentMainRunnerImpl::Initialize(ContentMainParams params) {
+@@ -930,6 +935,12 @@ int ContentMainRunnerImpl::Initialize(ContentMainParams params) {
    g_fds->Set(kPseudonymizationSaltDescriptor,
               kPseudonymizationSaltDescriptor +
                   base::GlobalDescriptors::kBaseDescriptor);
@@ -785,7 +785,7 @@ index ea24446519..58d253df70 100644
  #endif  // !BUILDFLAG(IS_ANDROID)
  
  #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_OPENBSD)
-@@ -930,6 +941,69 @@ int ContentMainRunnerImpl::Initialize(ContentMainParams params) {
+@@ -940,6 +951,69 @@ int ContentMainRunnerImpl::Initialize(ContentMainParams params) {
  
  #endif  // !BUILDFLAG(IS_WIN)
  
@@ -856,10 +856,10 @@ index ea24446519..58d253df70 100644
    TRACE_EVENT0("startup,benchmark,rail", "ContentMainRunnerImpl::Initialize");
  
 diff --git a/content/browser/BUILD.gn b/content/browser/BUILD.gn
-index bee9872ba3..812f040a2d 100644
+index 0666c02290..1031d3c3df 100644
 --- a/content/browser/BUILD.gn
 +++ b/content/browser/BUILD.gn
-@@ -194,6 +194,7 @@ source_set("browser") {
+@@ -205,6 +205,7 @@ source_set("browser") {
      "//components/url_formatter",
      "//components/url_matcher",
      "//components/url_pattern",
@@ -941,7 +941,7 @@ index 9542306fd8..cdb4cded31 100644
    kContentDynamicDescriptorStart = 100,
    kContentDynamicDescriptorMax = 199,
 diff --git a/third_party/blink/renderer/core/BUILD.gn b/third_party/blink/renderer/core/BUILD.gn
-index e5fe811ee0..c9ac1c3cf1 100644
+index bf9c2c4b64..c2b4a4b0df 100644
 --- a/third_party/blink/renderer/core/BUILD.gn
 +++ b/third_party/blink/renderer/core/BUILD.gn
 @@ -411,6 +411,7 @@ component("core") {
@@ -966,7 +966,7 @@ index db7a924b95..25a9d335ab 100644
      "+components/performance_manager/public/mojom/web_memory.mojom-blink.h",
      "+components/viz/common/frame_timing_details.h",
 diff --git a/third_party/blink/renderer/modules/BUILD.gn b/third_party/blink/renderer/modules/BUILD.gn
-index d09cfa2fa0..3e386f5e4c 100644
+index 4272d8bd0f..25aadcf7be 100644
 --- a/third_party/blink/renderer/modules/BUILD.gn
 +++ b/third_party/blink/renderer/modules/BUILD.gn
 @@ -204,6 +204,7 @@ component("modules") {
@@ -989,7 +989,7 @@ index 875071014b..fe8a93bcf3 100644
      "+base/memory/scoped_refptr.h",
      "+base/memory/values_equivalent.h",
 diff --git a/third_party/blink/renderer/platform/BUILD.gn b/third_party/blink/renderer/platform/BUILD.gn
-index 0adcb6894f..876a8d3f44 100644
+index cab74e32a4..c0ee744888 100644
 --- a/third_party/blink/renderer/platform/BUILD.gn
 +++ b/third_party/blink/renderer/platform/BUILD.gn
 @@ -153,6 +153,7 @@ executable("character_data_generator") {
@@ -1001,7 +1001,7 @@ index 0adcb6894f..876a8d3f44 100644
      "//base",
      "//build/win:default_exe_manifest",
 diff --git a/third_party/blink/renderer/platform/DEPS b/third_party/blink/renderer/platform/DEPS
-index 513ff0f81c..0e7c2723dd 100644
+index 29273db7c6..45b8885058 100644
 --- a/third_party/blink/renderer/platform/DEPS
 +++ b/third_party/blink/renderer/platform/DEPS
 @@ -1,4 +1,5 @@

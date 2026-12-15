@@ -1,8 +1,8 @@
 diff --git a/components/input/render_widget_host_input_event_router.cc b/components/input/render_widget_host_input_event_router.cc
-index 3c5366eb38..bc1aab4051 100644
+index c8e5f07465..43e2dab83c 100644
 --- a/components/input/render_widget_host_input_event_router.cc
 +++ b/components/input/render_widget_host_input_event_router.cc
-@@ -842,6 +842,14 @@ void RenderWidgetHostInputEventRouter::DispatchMouseWheelEvent(
+@@ -874,6 +874,14 @@ void RenderWidgetHostInputEventRouter::DispatchMouseWheelEvent(
    }
  }
  
@@ -17,7 +17,7 @@ index 3c5366eb38..bc1aab4051 100644
  void RenderWidgetHostInputEventRouter::RouteGestureEvent(
      RenderWidgetHostViewInput* root_view,
      const blink::WebGestureEvent* event,
-@@ -849,6 +857,14 @@ void RenderWidgetHostInputEventRouter::RouteGestureEvent(
+@@ -881,6 +889,14 @@ void RenderWidgetHostInputEventRouter::RouteGestureEvent(
    if (!IsViewInMap(root_view)) {
      return;
    }
@@ -49,10 +49,10 @@ index 781396b6b0..28122fa8ce 100644
        const blink::WebGestureEvent& event,
        RenderWidgetHostViewInput* target_view) = 0;
 diff --git a/content/browser/devtools/protocol/input_handler.cc b/content/browser/devtools/protocol/input_handler.cc
-index 411d7835ac..f98a99f11e 100644
+index a769abea2a..7af890e0ab 100644
 --- a/content/browser/devtools/protocol/input_handler.cc
 +++ b/content/browser/devtools/protocol/input_handler.cc
-@@ -710,6 +710,8 @@ class InputHandler::InputInjector
+@@ -724,6 +724,8 @@ class InputHandler::InputInjector
  
      widget_host_->Focus();
      input_queued_ = false;
@@ -61,7 +61,7 @@ index 411d7835ac..f98a99f11e 100644
      pending_mouse_callbacks_.push_back(std::move(callback));
      // This may destroy the injector if the events get discarded.
      base::WeakPtr<InputHandler::InputInjector> weak_this =
-@@ -718,7 +720,7 @@ class InputHandler::InputInjector
+@@ -732,7 +734,7 @@ class InputHandler::InputInjector
      if (!weak_this) {
        return;
      }
@@ -70,7 +70,7 @@ index 411d7835ac..f98a99f11e 100644
        pending_mouse_callbacks_.back()->sendSuccess();
        pending_mouse_callbacks_.pop_back();
        MaybeSelfDestruct();
-@@ -750,6 +752,8 @@ class InputHandler::InputInjector
+@@ -764,6 +766,8 @@ class InputHandler::InputInjector
  
      widget_host_->Focus();
      input_queued_ = false;
@@ -79,7 +79,7 @@ index 411d7835ac..f98a99f11e 100644
      pending_mouse_callbacks_.push_back(std::move(callback));
      // This may destroy the injector if the events get discarded.
      base::WeakPtr<InputHandler::InputInjector> weak_this =
-@@ -758,7 +762,7 @@ class InputHandler::InputInjector
+@@ -772,7 +776,7 @@ class InputHandler::InputInjector
      if (!weak_this) {
        return;
      }
@@ -88,7 +88,7 @@ index 411d7835ac..f98a99f11e 100644
        pending_mouse_callbacks_.back()->sendSuccess();
        pending_mouse_callbacks_.pop_back();
        MaybeSelfDestruct();
-@@ -830,8 +834,24 @@ class InputHandler::InputInjector
+@@ -844,8 +848,24 @@ class InputHandler::InputInjector
                      const blink::WebInputEvent& event,
                      InputEventSource source) override {
      input_queued_ = true;
@@ -113,7 +113,7 @@ index 411d7835ac..f98a99f11e 100644
    void OnInputEventAck(const RenderWidgetHost& widget,
                         blink::mojom::InputEventResultSource source,
                         blink::mojom::InputEventResultState state,
-@@ -881,6 +901,8 @@ class InputHandler::InputInjector
+@@ -895,6 +915,8 @@ class InputHandler::InputInjector
    base::WeakPtr<RenderWidgetHostImpl> widget_host_;
    // Callbacks for calls to Input.dispatchKey/MouseEvent that have been sent to
    // the renderer, but that we haven't yet received an ack for.
@@ -582,10 +582,10 @@ index a295b34992..32054f75ad 100644
  
    // Emulator is enabled iff gesture provider is created.
 diff --git a/content/browser/renderer_host/render_widget_host_impl.cc b/content/browser/renderer_host/render_widget_host_impl.cc
-index 043cc52282..bfdd28e523 100644
+index 4314af274b..60ed96882d 100644
 --- a/content/browser/renderer_host/render_widget_host_impl.cc
 +++ b/content/browser/renderer_host/render_widget_host_impl.cc
-@@ -1761,6 +1761,14 @@ void RenderWidgetHostImpl::WaitForInputProcessed(base::OnceClosure callback) {
+@@ -1862,6 +1862,14 @@ void RenderWidgetHostImpl::WaitForInputProcessed(base::OnceClosure callback) {
  
  void RenderWidgetHostImpl::ForwardGestureEvent(
      const WebGestureEvent& gesture_event) {
@@ -601,10 +601,10 @@ index 043cc52282..bfdd28e523 100644
                                                               ui::LatencyInfo());
  }
 diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
-index 6d6d0947fa..88a963d6f4 100644
+index 861b89ba9b..edebbb20f0 100644
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
-@@ -108,6 +108,7 @@
+@@ -107,6 +107,7 @@
  #include "content/browser/renderer_host/frame_token_message_queue.h"
  #include "content/browser/renderer_host/frame_tree_node.h"
  #include "content/browser/renderer_host/input/touch_emulator_impl.h"
@@ -612,7 +612,7 @@ index 6d6d0947fa..88a963d6f4 100644
  #include "content/browser/renderer_host/media/media_stream_manager.h"
  #include "content/browser/renderer_host/navigation_entry_impl.h"
  #include "content/browser/renderer_host/navigation_request.h"
-@@ -8460,6 +8461,48 @@ void WebContentsImpl::DidNavigateAnyFramePreCommit(
+@@ -8682,6 +8683,48 @@ void WebContentsImpl::DidNavigateAnyFramePreCommit(
    }
  }
  
@@ -661,7 +661,7 @@ index 6d6d0947fa..88a963d6f4 100644
  void WebContentsImpl::DidNavigateMainFramePostCommit(
      RenderFrameHostImpl* render_frame_host,
      const LoadCommittedDetails& details) {
-@@ -8508,6 +8551,11 @@ void WebContentsImpl::DidNavigateMainFramePostCommit(
+@@ -8730,6 +8773,11 @@ void WebContentsImpl::DidNavigateMainFramePostCommit(
      TRACE_EVENT_END("content", tracing_track_->track());
      EmitTracingSlice(base::UTF16ToUTF8(GetTitle()));
    }
@@ -674,10 +674,10 @@ index 6d6d0947fa..88a963d6f4 100644
  
  void WebContentsImpl::DidNavigateAnyFramePostCommit(
 diff --git a/content/browser/web_contents/web_contents_impl.h b/content/browser/web_contents/web_contents_impl.h
-index c2c99afba1..40cd60302a 100644
+index 31c5a06b22..dad9858619 100644
 --- a/content/browser/web_contents/web_contents_impl.h
 +++ b/content/browser/web_contents/web_contents_impl.h
-@@ -1099,6 +1099,9 @@ class CONTENT_EXPORT WebContentsImpl
+@@ -1110,6 +1110,9 @@ class CONTENT_EXPORT WebContentsImpl
                                       bool navigation_is_within_page) override;
    void DidNavigateAnyFramePreCommit(NavigationHandle* navigation_handle,
                                      bool navigation_is_within_page) override;

@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/extensions/component_loader.cc b/chrome/browser/extensions/component_loader.cc
-index 80927be5ad..285002fa59 100644
+index e88059b861..6e6a279750 100644
 --- a/chrome/browser/extensions/component_loader.cc
 +++ b/chrome/browser/extensions/component_loader.cc
-@@ -788,9 +788,12 @@ void ComponentLoader::AddDefaultComponentExtensionsWithBackgroundPages(
+@@ -822,9 +822,12 @@ void ComponentLoader::AddDefaultComponentExtensionsWithBackgroundPages(
    AddContextualTasksExtension();
  
  // http://crbug.com/41070702

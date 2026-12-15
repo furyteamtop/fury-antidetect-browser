@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index 0ebab7f3f2..1263bb9d7a 100644
+index 2468c4a27b..0e715d5901 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -2703,6 +2703,7 @@ source_set("browser") {
+@@ -2702,6 +2702,7 @@ source_set("browser") {
      "//components/facilitated_payments/core/features",
      "//components/feature_engagement",
      "//components/fury",
@@ -11,10 +11,10 @@ index 0ebab7f3f2..1263bb9d7a 100644
      "//components/history_clusters/core",
      "//components/input",
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 565bd580ba..e8d20573d3 100644
+index 2437a87460..707b343a62 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -249,6 +249,7 @@
+@@ -253,6 +253,7 @@
  #include "chrome/common/webui_url_constants.h"
  #include "chrome/common/webui_url_utils.h"
  #include "chrome/installer/util/google_update_settings.h"
@@ -22,7 +22,7 @@ index 565bd580ba..e8d20573d3 100644
  #include "components/actor/core/actor_features.h"
  #include "components/autofill/core/common/autofill_features.h"
  #include "components/autofill/core/common/autofill_switches.h"
-@@ -3899,6 +3900,16 @@ ChromeContentBrowserClient::GetSystemNetworkContext() {
+@@ -3902,6 +3903,16 @@ ChromeContentBrowserClient::GetSystemNetworkContext() {
    return g_browser_process->system_network_context_manager()->GetContext();
  }
  
@@ -39,7 +39,7 @@ index 565bd580ba..e8d20573d3 100644
  std::string ChromeContentBrowserClient::GetGeolocationApiKey() {
  #if BUILDFLAG(IS_CHROMEOS)
    return google_apis::GetCrosChromeGeoAPIKey();
-@@ -3910,6 +3921,35 @@ std::string ChromeContentBrowserClient::GetGeolocationApiKey() {
+@@ -3913,6 +3924,35 @@ std::string ChromeContentBrowserClient::GetGeolocationApiKey() {
  #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
  device::GeolocationSystemPermissionManager*
  ChromeContentBrowserClient::GetGeolocationSystemPermissionManager() {
@@ -76,10 +76,10 @@ index 565bd580ba..e8d20573d3 100644
  }
  #endif
 diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
-index f363c71769..8f94f1efb8 100644
+index d5c5ea55f1..f29f1c2a07 100644
 --- a/chrome/browser/chrome_content_browser_client.h
 +++ b/chrome/browser/chrome_content_browser_client.h
-@@ -458,6 +458,11 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+@@ -463,6 +463,11 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
    GetSystemSharedURLLoaderFactory() override;
    network::mojom::NetworkContext* GetSystemNetworkContext() override;
    std::string GetGeolocationApiKey() override;

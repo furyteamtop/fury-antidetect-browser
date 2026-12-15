@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 0ace9d5e22..92a28dfaae 100644
+index be1f119534..5865954659 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -1899,6 +1899,7 @@ if (is_win) {
+@@ -1830,6 +1830,7 @@ if (is_win) {
        "//components/prefs",
      ]
      deps = [
@@ -11,7 +11,7 @@ index 0ace9d5e22..92a28dfaae 100644
        "//chrome/browser:shell_integration",
        "//chrome/browser/profiles",
 diff --git a/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc b/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
-index 00445dbee1..89ddd0c451 100644
+index f81af1cfc8..7c1ca21c92 100644
 --- a/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
 +++ b/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
 @@ -4,6 +4,8 @@
@@ -56,7 +56,7 @@ index 00445dbee1..89ddd0c451 100644
                                    pinned_name, hwnd_);
  }
 diff --git a/chrome/browser/ui/window_metadata/BUILD.gn b/chrome/browser/ui/window_metadata/BUILD.gn
-index 07caea7717..4a20fca28c 100644
+index 3547d1ff10..7d8bb4590e 100644
 --- a/chrome/browser/ui/window_metadata/BUILD.gn
 +++ b/chrome/browser/ui/window_metadata/BUILD.gn
 @@ -20,6 +20,7 @@ source_set("window_metadata") {
@@ -68,7 +68,7 @@ index 07caea7717..4a20fca28c 100644
      "//chrome/browser/picture_in_picture",
      "//chrome/browser/sessions",
 diff --git a/chrome/browser/ui/window_metadata/window_metadata_controller.cc b/chrome/browser/ui/window_metadata/window_metadata_controller.cc
-index 2e7435be55..41f8462ce3 100644
+index 3a41b2269f..b07af6f03a 100644
 --- a/chrome/browser/ui/window_metadata/window_metadata_controller.cc
 +++ b/chrome/browser/ui/window_metadata/window_metadata_controller.cc
 @@ -4,6 +4,8 @@
@@ -80,7 +80,7 @@ index 2e7435be55..41f8462ce3 100644
  #include <string>
  
  #include "base/strings/utf_string_conversions.h"
-@@ -230,6 +232,20 @@ std::u16string WindowMetadataController::GetWindowTitleFromWebContents(
+@@ -232,6 +234,20 @@ std::u16string WindowMetadataController::GetWindowTitleFromWebContents(
  
  #if BUILDFLAG(IS_MAC)
    // On Mac, we don't want to suffix the page title with the application name.
@@ -101,7 +101,7 @@ index 2e7435be55..41f8462ce3 100644
    return title;
  #else
    // If there is no title and this is an app, fall back on the app name. This
-@@ -248,6 +264,20 @@ std::u16string WindowMetadataController::GetWindowTitleFromWebContents(
+@@ -250,6 +266,20 @@ std::u16string WindowMetadataController::GetWindowTitleFromWebContents(
                                         ->create_params()
                                         .app_name);
    }

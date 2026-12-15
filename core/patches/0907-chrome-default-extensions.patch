@@ -1,7 +1,8 @@
 diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
+index 34efa8f7db..0e0025b9cd 100644
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -1879,6 +1879,7 @@
+@@ -1834,6 +1834,7 @@ source_set("chrome_extensions_browser_client") {
      "//chrome/browser/usb",
      "//components/content_settings/core/browser",
      "//components/embedder_support:user_agent",
@@ -10,9 +11,10 @@ diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUIL
      "//components/proxy_config",
      "//components/safe_browsing/content/browser",
 diff --git a/chrome/browser/extensions/chrome_extensions_browser_client.cc b/chrome/browser/extensions/chrome_extensions_browser_client.cc
+index 887123792e..ab2ae9b1e8 100644
 --- a/chrome/browser/extensions/chrome_extensions_browser_client.cc
 +++ b/chrome/browser/extensions/chrome_extensions_browser_client.cc
-@@ -107,6 +107,7 @@
+@@ -108,6 +108,7 @@
  #include "components/content_settings/core/browser/host_content_settings_map.h"
  #include "components/content_settings/core/common/pref_names.h"
  #include "components/embedder_support/user_agent_utils.h"
@@ -20,7 +22,7 @@ diff --git a/chrome/browser/extensions/chrome_extensions_browser_client.cc b/chr
  #include "components/prefs/pref_service.h"
  #include "components/privacy_sandbox/privacy_sandbox_prefs.h"
  #include "components/proxy_config/proxy_config_pref_names.h"
-@@ -616,6 +617,15 @@
+@@ -623,6 +624,15 @@ ExtensionCache* ChromeExtensionsBrowserClient::GetExtensionCache() {
  }
  
  bool ChromeExtensionsBrowserClient::IsBackgroundUpdateAllowed() {
@@ -37,6 +39,7 @@ diff --git a/chrome/browser/extensions/chrome_extensions_browser_client.cc b/chr
        ::switches::kDisableBackgroundNetworking);
  }
 diff --git a/chrome/browser/extensions/external_component_loader.cc b/chrome/browser/extensions/external_component_loader.cc
+index a0155d543a..04646263fd 100644
 --- a/chrome/browser/extensions/external_component_loader.cc
 +++ b/chrome/browser/extensions/external_component_loader.cc
 @@ -11,6 +11,7 @@
@@ -47,7 +50,7 @@ diff --git a/chrome/browser/extensions/external_component_loader.cc b/chrome/bro
  #include "content/public/browser/browser_context.h"
  #include "extensions/browser/extension_registry.h"
  #include "extensions/browser/forced_extensions/install_stage_tracker.h"
-@@ -33,6 +34,18 @@
+@@ -33,6 +34,18 @@ static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
  
  namespace extensions {
  
@@ -66,7 +69,7 @@ diff --git a/chrome/browser/extensions/external_component_loader.cc b/chrome/bro
  ExternalComponentLoader::ExternalComponentLoader(Profile* profile)
      : profile_(profile) {}
  
-@@ -43,6 +56,11 @@
+@@ -43,6 +56,11 @@ void ExternalComponentLoader::StartLoading() {
    // Skip in-app payments app on Android. crbug.com/409396604
  #if BUILDFLAG(GOOGLE_CHROME_BRANDING) && !BUILDFLAG(IS_ANDROID)
    AddExternalExtension(extension_misc::kInAppPaymentsSupportAppId, prefs);
@@ -79,6 +82,7 @@ diff --git a/chrome/browser/extensions/external_component_loader.cc b/chrome/bro
  
  #if BUILDFLAG(IS_CHROMEOS)
 diff --git a/chrome/browser/extensions/preinstalled_extensions.cc b/chrome/browser/extensions/preinstalled_extensions.cc
+index f0c36044ef..801a992ef3 100644
 --- a/chrome/browser/extensions/preinstalled_extensions.cc
 +++ b/chrome/browser/extensions/preinstalled_extensions.cc
 @@ -19,6 +19,7 @@
@@ -89,12 +93,10 @@ diff --git a/chrome/browser/extensions/preinstalled_extensions.cc b/chrome/brows
  #include "components/pref_registry/pref_registry_syncable.h"
  #include "components/prefs/pref_service.h"
  #include "components/version_info/version_info.h"
-@@ -63,6 +64,15 @@
-     }
-   }
+@@ -65,6 +66,15 @@ bool IsLocaleSupported() {
    return true;
-+}
-+
+ }
+ 
 +// Fury (patch 0907): what Google Chrome installs into a new profile by itself,
 +// Fury installs too, from the same place (the Web Store) and in the same way.
 +// A launch with no Fury config is left as Chromium; a phone persona gets
@@ -102,10 +104,12 @@ diff --git a/chrome/browser/extensions/preinstalled_extensions.cc b/chrome/brows
 +bool FuryInstallsChromeDefaults() {
 +  const fury::FuryConfig* config = fury::FuryConfig::Get();
 +  return config && !config->GetBool("mobile.enabled").value_or(false);
- }
- 
++}
++
  std::set<Profile*>& GetPerformNewInstallationProfiles() {
-@@ -204,10 +214,16 @@
+   static base::NoDestructor<std::set<Profile*>> perform_new_installation;
+   return *perform_new_installation;
+@@ -204,10 +214,16 @@ void Provider::SetPrefs(base::DictValue prefs) {
    // component only APIs. Must be used with ManifestLocation::kInternal to allow
    // CWS to download certain extensions.
  #if BUILDFLAG(GOOGLE_CHROME_BRANDING)

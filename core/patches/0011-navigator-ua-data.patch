@@ -1,5 +1,5 @@
 diff --git a/components/embedder_support/BUILD.gn b/components/embedder_support/BUILD.gn
-index 847ba42327..9d9043cc94 100644
+index 4fcfc8913e..d941c27171 100644
 --- a/components/embedder_support/BUILD.gn
 +++ b/components/embedder_support/BUILD.gn
 @@ -19,6 +19,7 @@ static_library("content_settings") {
@@ -11,7 +11,7 @@ index 847ba42327..9d9043cc94 100644
      "//components/content_settings/core/browser",
      "//components/content_settings/core/browser:cookie_settings",
 diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
-index 3f87ec84fb..35e57fbbeb 100644
+index 833293873f..033cb86da7 100644
 --- a/components/embedder_support/user_agent_utils.cc
 +++ b/components/embedder_support/user_agent_utils.cc
 @@ -4,6 +4,8 @@
@@ -23,7 +23,7 @@ index 3f87ec84fb..35e57fbbeb 100644
  #include <stdint.h>
  
  #include <array>
-@@ -463,6 +465,18 @@ std::optional<std::string> GetUserAgentFromCommandLine() {
+@@ -483,6 +485,18 @@ std::optional<std::string> GetUserAgentFromCommandLine() {
  }
  
  std::string GetUserAgent() {
@@ -42,7 +42,7 @@ index 3f87ec84fb..35e57fbbeb 100644
    std::optional<std::string> custom_ua = GetUserAgentFromCommandLine();
    if (custom_ua.has_value()) {
      return custom_ua.value();
-@@ -645,6 +659,82 @@ std::string GetPlatformForUAMetadata() {
+@@ -632,6 +646,82 @@ std::string GetPlatformForUAMetadata() {
  #endif
  }
  
@@ -125,7 +125,7 @@ index 3f87ec84fb..35e57fbbeb 100644
  blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
    blink::UserAgentMetadata metadata;
  
-@@ -668,6 +758,7 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+@@ -655,6 +745,7 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
    }
  
    if (only_low_entropy_ch) {
@@ -133,7 +133,7 @@ index 3f87ec84fb..35e57fbbeb 100644
      return metadata;
    }
  
-@@ -681,6 +772,7 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+@@ -668,6 +759,7 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
    metadata.bitness = GetCpuBitness();
    metadata.wow64 = IsWoW64();
    metadata.platform_version = GetPlatformVersion();

@@ -1,5 +1,5 @@
 diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink/renderer/core/dom/document.cc
-index 26b38668d8..90248e50eb 100644
+index 4be41b37ab..5261955713 100644
 --- a/third_party/blink/renderer/core/dom/document.cc
 +++ b/third_party/blink/renderer/core/dom/document.cc
 @@ -49,6 +49,7 @@
@@ -10,7 +10,7 @@ index 26b38668d8..90248e50eb 100644
  #include "mojo/public/cpp/bindings/lib/wtf_hash_util.h"
  #include "mojo/public/cpp/bindings/pending_remote.h"
  #include "mojo/public/cpp/bindings/remote.h"
-@@ -427,6 +428,7 @@
+@@ -429,6 +430,7 @@
  #include "third_party/blink/renderer/platform/wtf/text/string_buffer.h"
  #include "third_party/blink/renderer/platform/wtf/text/text_encoding_registry.h"
  #include "third_party/blink/renderer/platform/wtf/text/utf16.h"
@@ -18,7 +18,7 @@ index 26b38668d8..90248e50eb 100644
  #include "third_party/perfetto/include/perfetto/tracing/track_event_args.h"
  
  namespace blink {
-@@ -7167,7 +7169,34 @@ std::optional<base::Time> Document::lastModifiedTime() const {
+@@ -7228,7 +7230,34 @@ std::optional<base::Time> Document::lastModifiedTime() const {
  String Document::lastModified() const {
    base::Time time = lastModifiedTime().value_or(base::Time::Now());
    base::Time::Exploded exploded;

@@ -1,8 +1,8 @@
 diff --git a/extensions/renderer/BUILD.gn b/extensions/renderer/BUILD.gn
-index 254e3a7e7b..9cac6681e2 100644
+index 344226459c..cae3ba922a 100644
 --- a/extensions/renderer/BUILD.gn
 +++ b/extensions/renderer/BUILD.gn
-@@ -258,6 +258,7 @@ source_set("renderer") {
+@@ -253,6 +253,7 @@ source_set("renderer") {
      "//build:chromeos_buildflags",
      "//chrome:resources",
      "//components/crx_file",
@@ -21,7 +21,7 @@ index 1026bdab6e..b8c2b94450 100644
    "+components/translate/core/language_detection",
    "+content/public/renderer",
 diff --git a/extensions/renderer/native_extension_bindings_system.cc b/extensions/renderer/native_extension_bindings_system.cc
-index 651e7d7175..1b5e4b147a 100644
+index 00e39409e4..4128a168c1 100644
 --- a/extensions/renderer/native_extension_bindings_system.cc
 +++ b/extensions/renderer/native_extension_bindings_system.cc
 @@ -19,6 +19,7 @@
@@ -32,7 +32,7 @@ index 651e7d7175..1b5e4b147a 100644
  #include "content/public/common/content_switches.h"
  #include "content/public/common/url_constants.h"
  #include "content/public/renderer/render_thread.h"
-@@ -696,7 +697,17 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -725,7 +726,17 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      // context types, especially on a given platform. Something to think about
      // for when we generate features.
      bool is_any_feature_available_to_page = false;

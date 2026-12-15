@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
-index 92a28dfaae..75e8f8d33b 100644
+index 26db058e0b..be1f119534 100644
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -949,6 +949,7 @@ source_set("browser_view") {
+@@ -934,6 +934,7 @@ source_set("browser_view") {
      "//components/enterprise/buildflags",
      "//components/feature_engagement/public",
      "//components/feature_engagement/public:feature_constants",
@@ -11,7 +11,7 @@ index 92a28dfaae..75e8f8d33b 100644
      "//components/javascript_dialogs",
      "//components/performance_manager",
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index bb1a8609cb..9a0a62d816 100644
+index d5487e854d..57d0ef8d22 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -18,6 +18,7 @@
@@ -22,7 +22,7 @@ index bb1a8609cb..9a0a62d816 100644
  #include "base/containers/flat_set.h"
  #include "base/feature_list.h"
  #include "base/functional/bind.h"
-@@ -407,12 +408,15 @@
+@@ -412,12 +413,15 @@
  #endif
  
  #if BUILDFLAG(IS_WIN)
@@ -38,7 +38,7 @@ index bb1a8609cb..9a0a62d816 100644
  #include "ui/views/win/scoped_fullscreen_visibility.h"
  
  // To avoid conflicts with the macro from the Windows SDK...
-@@ -426,6 +430,48 @@ using web_modal::WebContentsModalDialogHost;
+@@ -431,6 +435,48 @@ using web_modal::WebContentsModalDialogHost;
  
  namespace {
  
@@ -87,7 +87,7 @@ index bb1a8609cb..9a0a62d816 100644
  // The visible height of the shadow above the tabs. Clicks in this area are
  // treated as clicks to the frame, rather than clicks to the tab.
  const int kTabShadowSize = 2;
-@@ -1642,7 +1688,9 @@ void BrowserView::Show() {
+@@ -1674,7 +1720,9 @@ void BrowserView::Show() {
  
    // If the window is already visible, just activate it.
    if (browser_widget_->IsVisible()) {
@@ -98,7 +98,7 @@ index bb1a8609cb..9a0a62d816 100644
      return;
    }
  
-@@ -1658,7 +1706,14 @@ void BrowserView::Show() {
+@@ -1690,7 +1738,14 @@ void BrowserView::Show() {
  
    // Guard against destruction by platform event handlers called during Show().
    auto weak_ptr = weak_ptr_factory_.GetWeakPtr();
@@ -114,7 +114,7 @@ index bb1a8609cb..9a0a62d816 100644
    if (!weak_ptr) {
      return;
    }
-@@ -1742,6 +1797,10 @@ void BrowserView::Activate() {
+@@ -1779,6 +1834,10 @@ void BrowserView::Activate() {
      return;
    }
  
@@ -125,7 +125,7 @@ index bb1a8609cb..9a0a62d816 100644
    if (auto* manager = InitialWebUIManager::From(browser())) {
      if (manager->RequestDeferShow(base::BindOnce(
              &BrowserView::Activate, weak_ptr_factory_.GetWeakPtr()))) {
-@@ -4192,6 +4251,9 @@ void BrowserView::OnWidgetDestroying(views::Widget* widget) {
+@@ -4277,6 +4336,9 @@ void BrowserView::OnWidgetDestroying(views::Widget* widget) {
  
  void BrowserView::OnWidgetActivationChanged(views::Widget* widget,
                                              bool active) {

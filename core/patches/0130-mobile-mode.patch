@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index e8d20573d3..b93df2456f 100644
+index 707b343a62..5a2d215e17 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -249,6 +249,7 @@
+@@ -253,6 +253,7 @@
  #include "chrome/common/webui_url_constants.h"
  #include "chrome/common/webui_url_utils.h"
  #include "chrome/installer/util/google_update_settings.h"
@@ -10,7 +10,7 @@ index e8d20573d3..b93df2456f 100644
  #include "components/fury/location/fury_location_provider.h"
  #include "components/actor/core/actor_features.h"
  #include "components/autofill/core/common/autofill_features.h"
-@@ -4746,6 +4747,62 @@ content::TtsPlatform* ChromeContentBrowserClient::GetTtsPlatform() {
+@@ -4771,6 +4772,62 @@ content::TtsPlatform* ChromeContentBrowserClient::GetTtsPlatform() {
  #endif
  }
  
@@ -73,7 +73,7 @@ index e8d20573d3..b93df2456f 100644
  void ChromeContentBrowserClient::OverrideWebPreferences(
      WebContents* web_contents,
      content::SiteInstance& main_frame_site,
-@@ -5124,6 +5181,59 @@ void ChromeContentBrowserClient::OverrideWebPreferences(
+@@ -5149,6 +5206,59 @@ void ChromeContentBrowserClient::OverrideWebPreferences(
  
    web_prefs->is_xslt_deprecation_banner_suppressed =
        prefs->GetBoolean(prefs::kXSLTDeprecationBannerSuppressed);
@@ -133,7 +133,7 @@ index e8d20573d3..b93df2456f 100644
  }
  
  bool ChromeContentBrowserClientParts::OverrideWebPreferencesAfterNavigation(
-@@ -5140,6 +5250,14 @@ bool ChromeContentBrowserClient::OverrideWebPreferencesAfterNavigation(
+@@ -5165,6 +5275,14 @@ bool ChromeContentBrowserClient::OverrideWebPreferencesAfterNavigation(
    Profile* profile = GetProfileForWebPreferences(web_contents);
    bool prefs_changed = false;
  
@@ -161,7 +161,7 @@ index 3bd2725762..b95b76ff90 100644
      "//components/performance_manager/public/mojom",
      "//components/performance_manager/scenario_api",
 diff --git a/content/child/DEPS b/content/child/DEPS
-index 3d31969a7b..1a88c3f5ea 100644
+index d6d1a51119..6ea49b6302 100644
 --- a/content/child/DEPS
 +++ b/content/child/DEPS
 @@ -1,6 +1,7 @@
@@ -173,7 +173,7 @@ index 3d31969a7b..1a88c3f5ea 100644
    "+components/services/font/public",
    "+components/tracing",
 diff --git a/content/child/runtime_features.cc b/content/child/runtime_features.cc
-index 6a3c4650a0..567987667d 100644
+index f801a3361d..7dc617c5fc 100644
 --- a/content/child/runtime_features.cc
 +++ b/content/child/runtime_features.cc
 @@ -20,6 +20,7 @@
@@ -184,7 +184,7 @@ index 6a3c4650a0..567987667d 100644
  #include "content/common/content_navigation_policy.h"
  #include "content/common/content_switches_internal.h"
  #include "content/common/features.h"
-@@ -556,6 +557,56 @@ void ResolveInvalidConfigurations() {
+@@ -579,6 +580,56 @@ void ResolveInvalidConfigurations() {
  
  namespace content {
  
@@ -241,7 +241,7 @@ index 6a3c4650a0..567987667d 100644
  void SetRuntimeFeaturesDefaultsAndUpdateFromArgs(
      const base::CommandLine& command_line) {
    // Sets experimental features.
-@@ -605,6 +656,8 @@ void SetRuntimeFeaturesDefaultsAndUpdateFromArgs(
+@@ -628,6 +679,8 @@ void SetRuntimeFeaturesDefaultsAndUpdateFromArgs(
      WebRuntimeFeatures::EnableXSLT(value == "true");
    }
  

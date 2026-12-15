@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index 63c3090b4c..2780750e49 100644
+index 0dabb77645..d5487e854d 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -1650,6 +1650,20 @@ void BrowserView::Show() {
+@@ -1695,6 +1695,20 @@ void BrowserView::Show() {
      return;
    }
  
@@ -24,10 +24,10 @@ index 63c3090b4c..2780750e49 100644
  
    // The fullscreen transition clears out focus, but there are some cases (for
 diff --git a/chrome/browser/ui/window_sizer/BUILD.gn b/chrome/browser/ui/window_sizer/BUILD.gn
-index af9d0762ff..02943b3920 100644
+index e864a0997b..4ce9a336fe 100644
 --- a/chrome/browser/ui/window_sizer/BUILD.gn
 +++ b/chrome/browser/ui/window_sizer/BUILD.gn
-@@ -38,6 +38,7 @@ source_set("impl") {
+@@ -36,6 +36,7 @@ source_set("impl") {
      "//chrome/browser/ui/browser_window",
      "//chrome/browser/ui/web_applications",
      "//chrome/common:non_code_constants",
@@ -36,7 +36,7 @@ index af9d0762ff..02943b3920 100644
      "//ui/base",
      "//ui/display",
 diff --git a/chrome/browser/ui/window_sizer/window_sizer.cc b/chrome/browser/ui/window_sizer/window_sizer.cc
-index 54369c7b79..8c5d696bb9 100644
+index 4f5176418a..d9f56e7f58 100644
 --- a/chrome/browser/ui/window_sizer/window_sizer.cc
 +++ b/chrome/browser/ui/window_sizer/window_sizer.cc
 @@ -4,6 +4,11 @@

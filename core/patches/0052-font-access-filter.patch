@@ -1,4 +1,5 @@
 diff --git a/third_party/blink/renderer/modules/font_access/font_access.cc b/third_party/blink/renderer/modules/font_access/font_access.cc
+index c5984f34ce..45bb9f0da7 100644
 --- a/third_party/blink/renderer/modules/font_access/font_access.cc
 +++ b/third_party/blink/renderer/modules/font_access/font_access.cc
 @@ -22,6 +22,7 @@
@@ -9,7 +10,7 @@ diff --git a/third_party/blink/renderer/modules/font_access/font_access.cc b/thi
  
  namespace blink {
  
-@@ -166,6 +167,18 @@
+@@ -166,6 +167,18 @@ void FontAccess::DidGetEnumerationResponse(
          .family = String::FromUtf8(element.family()),
          .style = String::FromUtf8(element.style()),
      };
@@ -29,9 +30,10 @@ diff --git a/third_party/blink/renderer/modules/font_access/font_access.cc b/thi
    }
  
 diff --git a/third_party/blink/renderer/platform/BUILD.gn b/third_party/blink/renderer/platform/BUILD.gn
+index c0ee744888..15c7993809 100644
 --- a/third_party/blink/renderer/platform/BUILD.gn
 +++ b/third_party/blink/renderer/platform/BUILD.gn
-@@ -782,6 +782,7 @@
+@@ -780,6 +780,7 @@ component("platform") {
      "fonts/font_vertical_position_type.h",
      "fonts/font_width_variant.cc",
      "fonts/font_width_variant.h",
@@ -40,6 +42,7 @@ diff --git a/third_party/blink/renderer/platform/BUILD.gn b/third_party/blink/re
      "fonts/generic_font_family_settings.h",
      "fonts/glyph_metrics_map.h",
 diff --git a/third_party/blink/renderer/platform/fonts/font_cache.cc b/third_party/blink/renderer/platform/fonts/font_cache.cc
+index 6c7a7b6be1..3f2ce161ab 100644
 --- a/third_party/blink/renderer/platform/fonts/font_cache.cc
 +++ b/third_party/blink/renderer/platform/fonts/font_cache.cc
 @@ -58,6 +58,7 @@
@@ -50,7 +53,7 @@ diff --git a/third_party/blink/renderer/platform/fonts/font_cache.cc b/third_par
  #include "third_party/blink/renderer/platform/fonts/font_global_context.h"
  #include "third_party/blink/renderer/platform/fonts/font_performance.h"
  #include "third_party/blink/renderer/platform/fonts/font_platform_data_cache.h"
-@@ -309,6 +310,17 @@
+@@ -309,6 +310,17 @@ bool ShouldHideFont(const AtomicString& family, AlternateFontName alternate) {
        g_fury_filter_suspended != 0) {
      return false;
    }
@@ -68,17 +71,18 @@ diff --git a/third_party/blink/renderer/platform/fonts/font_cache.cc b/third_par
    if (const FuryFontRule* rule = FuryFonts()) {
      const std::string lower = FuryLower(family.Utf8());
      const bool listed = rule->names.count(lower) > 0;
-@@ -316,8 +328,6 @@
-   }
+@@ -317,8 +329,6 @@ bool ShouldHideFont(const AtomicString& family, AlternateFontName alternate) {
    return false;
  }
--
--}  // namespace fury_internal
  
+-}  // namespace fury_internal
+-
  const SimpleFontData* FontCache::GetFontData(
      const FontDescription& font_description,
+     const AtomicString& family,
 diff --git a/third_party/blink/renderer/platform/fonts/fury_font_filter.h b/third_party/blink/renderer/platform/fonts/fury_font_filter.h
 new file mode 100644
+index 0000000000..9cc275eb65
 --- /dev/null
 +++ b/third_party/blink/renderer/platform/fonts/fury_font_filter.h
 @@ -0,0 +1,24 @@

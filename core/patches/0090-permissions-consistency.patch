@@ -1,5 +1,5 @@
 diff --git a/third_party/blink/renderer/modules/notifications/notification.cc b/third_party/blink/renderer/modules/notifications/notification.cc
-index 643d833935..85f3066853 100644
+index 0a1f9dbbbb..d1575ab8bc 100644
 --- a/third_party/blink/renderer/modules/notifications/notification.cc
 +++ b/third_party/blink/renderer/modules/notifications/notification.cc
 @@ -30,6 +30,8 @@
@@ -11,7 +11,7 @@ index 643d833935..85f3066853 100644
  #include <memory>
  #include <utility>
  
-@@ -436,6 +438,37 @@ V8NotificationPermission Notification::permission(ExecutionContext* context) {
+@@ -439,6 +441,37 @@ V8NotificationPermission Notification::permission(ExecutionContext* context) {
    mojom::blink::PermissionStatus status =
        NotificationManager::From(context)->GetPermissionStatus();
  
@@ -50,7 +50,7 @@ index 643d833935..85f3066853 100644
    // iframes. This should be reflected in calls getting permission status.
    //
 diff --git a/third_party/blink/renderer/modules/permissions/permissions.cc b/third_party/blink/renderer/modules/permissions/permissions.cc
-index e36c344035..8d42a3d2cb 100644
+index 191c2f2a06..307980e053 100644
 --- a/third_party/blink/renderer/modules/permissions/permissions.cc
 +++ b/third_party/blink/renderer/modules/permissions/permissions.cc
 @@ -4,6 +4,8 @@
@@ -62,7 +62,7 @@ index e36c344035..8d42a3d2cb 100644
  #include <memory>
  #include <utility>
  
-@@ -268,6 +270,43 @@ void Permissions::ServiceConnectionError() {
+@@ -260,6 +262,43 @@ void Permissions::ServiceConnectionError() {
    service_.reset();
  }
  
@@ -106,7 +106,7 @@ index e36c344035..8d42a3d2cb 100644
  void Permissions::TaskComplete(
      ScriptPromiseResolver<PermissionStatus>* resolver,
      mojom::blink::PermissionDescriptorPtr descriptor,
-@@ -276,6 +315,49 @@ void Permissions::TaskComplete(
+@@ -268,6 +307,49 @@ void Permissions::TaskComplete(
        resolver->GetExecutionContext()->IsContextDestroyed())
      return;
  

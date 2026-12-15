@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
-index cb1b5aa8be..0073aa1a0d 100644
+index 0513dec6f9..71d265d13b 100644
 --- a/chrome/browser/app_controller_mac.mm
 +++ b/chrome/browser/app_controller_mac.mm
 @@ -78,6 +78,7 @@
@@ -10,7 +10,7 @@ index cb1b5aa8be..0073aa1a0d 100644
  #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
-@@ -586,12 +587,43 @@ - (BOOL)isProfileReady;
+@@ -587,12 +588,43 @@ - (BOOL)isProfileReady;
  // Chrome is no longer hidden.
  - (void)resetKeepAliveWhileHidden;
  
@@ -54,7 +54,7 @@ index cb1b5aa8be..0073aa1a0d 100644
  class AppControllerProfileObserver : public ProfileAttributesStorage::Observer,
                                       public ProfileManagerObserver,
                                       public ProfileObserver {
-@@ -765,6 +797,11 @@ @implementation AppController {
+@@ -766,6 +798,11 @@ @implementation AppController {
    // recreate `_keepAlive` if and when the activation policy changes.
    std::unique_ptr<ScopedKeepAlive> _keepAlive;
  
@@ -66,7 +66,7 @@ index cb1b5aa8be..0073aa1a0d 100644
    // Set to `NSRunningApplication.currentApplication` while we're observing
    // the `activationPolicy` of ourselves.
    NSRunningApplication* __strong _runningApplication;
-@@ -1081,6 +1118,7 @@ - (void)applicationWillTerminate:(NSNotification*)aNotification {
+@@ -1082,6 +1119,7 @@ - (void)applicationWillTerminate:(NSNotification*)aNotification {
    [self setLastProfile:nullptr];
  
    _profileAttributesStorageObserver.reset();
@@ -74,7 +74,7 @@ index cb1b5aa8be..0073aa1a0d 100644
    [self unregisterEventHandlers];
    _profileBookmarkMenuBridgeMap.clear();
  }
-@@ -1268,6 +1306,14 @@ - (void)openStartupTabsReplacingNTP:(StartupTabs)tabs {
+@@ -1270,6 +1308,14 @@ - (void)openStartupTabsReplacingNTP:(StartupTabs)tabs {
    OpenStartupTabsInBrowser(std::move(tabs));
  }
  
@@ -89,7 +89,7 @@ index cb1b5aa8be..0073aa1a0d 100644
  - (void)resetKeepAliveWhileHidden {
    NSRunningApplication* app = NSRunningApplication.currentApplication;
    if (_keepAlive &&
-@@ -1342,6 +1388,28 @@ - (void)applicationDidFinishLaunching:(NSNotification*)notify {
+@@ -1344,6 +1390,28 @@ - (void)applicationDidFinishLaunching:(NSNotification*)notify {
    [self updateHandoffManager:activeWebContents];
    [self openStartupUrls];
  
@@ -118,7 +118,7 @@ index cb1b5aa8be..0073aa1a0d 100644
    PrefService* localState = g_browser_process->local_state();
    if (localState) {
      _localPrefRegistrar.Init(localState);
-@@ -1381,6 +1449,9 @@ - (void)observeValueForKeyPath:(NSString*)keyPath
+@@ -1383,6 +1451,9 @@ - (void)observeValueForKeyPath:(NSString*)keyPath
                               forKeyPath:@"activationPolicy"
                                  context:nullptr];
      _runningApplication = nil;
@@ -128,7 +128,7 @@ index cb1b5aa8be..0073aa1a0d 100644
      _keepAlive = std::make_unique<ScopedKeepAlive>(
          KeepAliveOrigin::APP_CONTROLLER, KeepAliveRestartOption::DISABLED);
    }
-@@ -1691,7 +1762,10 @@ - (void)commandDispatch:(id)sender {
+@@ -1693,7 +1764,10 @@ - (void)commandDispatch:(id)sender {
    // If not between -applicationDidFinishLaunching: and
    // -applicationWillTerminate:, ignore. This can happen when events are sitting
    // in the event queue while the browser is shutting down.

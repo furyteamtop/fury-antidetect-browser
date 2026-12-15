@@ -1,5 +1,5 @@
 diff --git a/third_party/blink/renderer/core/frame/navigator.cc b/third_party/blink/renderer/core/frame/navigator.cc
-index 583f05f8dd..f7c56008c7 100644
+index 72964f48db..aa198c1199 100644
 --- a/third_party/blink/renderer/core/frame/navigator.cc
 +++ b/third_party/blink/renderer/core/frame/navigator.cc
 @@ -23,6 +23,8 @@
@@ -11,7 +11,7 @@ index 583f05f8dd..f7c56008c7 100644
  #include "third_party/blink/renderer/bindings/core/v8/script_controller.h"
  #include "third_party/blink/renderer/core/dom/document.h"
  #include "third_party/blink/renderer/core/execution_context/navigator_base.h"
-@@ -98,6 +100,23 @@ bool Navigator::cookieEnabled() const {
+@@ -79,6 +81,23 @@ bool Navigator::cookieEnabled() const {
  }
  
  bool Navigator::webdriver() const {
