@@ -1663,6 +1663,12 @@ mod tests {
             chrome_brand_list(158, "158.0.8127.37", true),
             ["Chromium/158.0.8127.37", "Not.A/Brand/24.0.0.0", "Google Chrome/158.0.8127.37"]
         );
+        // Measured: our 159 core with no persona, a Chromium (two brands), greases
+        // as Not/A)Brand 8; the order is GetRandomOrder(159) for three brands.
+        assert_eq!(
+            chrome_brand_list(159, "159", false),
+            ["Google Chrome/159", "Not/A)Brand/8", "Chromium/159"]
+        );
     }
 
     /// The three checks added when docs/16 asked for a persona that refuses to

@@ -70,7 +70,7 @@ macOS-фреймворк, снимает карантинный флаг, кот
 стартует**. Если напечаталась версия, ядро установлено:
 
 ```
-installed Fury 158.0.8127.89
+installed Fury 159.0.8154.59
   /Users/you/Library/Application Support/Fury/core.noindex/Fury.app/Contents/MacOS/Fury
 ```
 
