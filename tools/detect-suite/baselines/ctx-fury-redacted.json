@@ -4,23 +4,23 @@
     "status": "complete",
     "vectors": {
       "audio": {
-        "ms": 557,
+        "ms": 650,
         "status": "ok"
       },
       "audioWorklet": {
-        "ms": 355,
+        "ms": 462,
         "status": "ok"
       },
       "battery": {
-        "ms": 344,
+        "ms": 452,
         "status": "ok"
       },
       "canvas2d": {
-        "ms": 105,
+        "ms": 93,
         "status": "ok"
       },
       "clientHints": {
-        "ms": 543,
+        "ms": 645,
         "status": "ok"
       },
       "clientRects": {
@@ -36,47 +36,47 @@
         "status": "ok"
       },
       "drm": {
-        "ms": 450,
+        "ms": 548,
         "status": "ok"
       },
       "engine": {
-        "ms": 2,
+        "ms": 1,
         "status": "ok"
       },
       "fonts": {
-        "ms": 22,
+        "ms": 24,
         "status": "ok"
       },
       "iframe:about:blank": {
-        "ms": 7,
+        "ms": 8,
         "status": "ok"
       },
       "iframe:cross-origin": {
-        "ms": 47,
+        "ms": 44,
         "status": "ok"
       },
       "iframe:same-origin": {
-        "ms": 338,
+        "ms": 440,
         "status": "ok"
       },
       "iframe:srcdoc": {
-        "ms": 16,
+        "ms": 20,
         "status": "ok"
       },
       "keyboard": {
-        "ms": 344,
+        "ms": 451,
         "status": "ok"
       },
       "locale": {
-        "ms": 5,
+        "ms": 7,
         "status": "ok"
       },
       "main": {
-        "ms": 13,
+        "ms": 10,
         "status": "ok"
       },
       "mediaDevices": {
-        "ms": 831,
+        "ms": 554,
         "status": "ok"
       },
       "motion": {
@@ -84,11 +84,11 @@
         "status": "ok"
       },
       "navigator": {
-        "ms": 0,
+        "ms": 1,
         "status": "ok"
       },
       "permissions": {
-        "ms": 359,
+        "ms": 471,
         "status": "ok"
       },
       "screen": {
@@ -96,11 +96,11 @@
         "status": "ok"
       },
       "serviceWorker": {
-        "ms": 385,
+        "ms": 487,
         "status": "ok"
       },
       "sharedWorker": {
-        "ms": 385,
+        "ms": 492,
         "status": "ok"
       },
       "speech": {
@@ -109,41 +109,41 @@
           {
             "count": 19,
             "hash": "1a1e3acd",
-            "ms": 344
+            "ms": 451
           },
           {
             "count": 199,
             "hash": "e04b85d5",
-            "ms": 381
+            "ms": 456
           }
         ],
-        "ms": 2002,
-        "stableAfterMs": 381,
+        "ms": 2001,
+        "stableAfterMs": 456,
         "status": "ok"
       },
       "storage": {
-        "ms": 345,
+        "ms": 451,
         "status": "ok"
       },
       "webgl": {
-        "ms": 28,
+        "ms": 24,
         "status": "ok"
       },
       "webgpu": {
-        "ms": 557,
+        "ms": 664,
         "status": "ok"
       },
       "webrtc": {
-        "ms": 592,
+        "ms": 687,
         "status": "ok"
       },
       "worker": {
-        "ms": 385,
+        "ms": 490,
         "status": "ok"
       }
     }
   },
-  "__collectedInMs": 4219,
+  "__collectedInMs": 4212,
   "__probeVersion": "0.3.0",
   "__redacted": true,
   "__schema": 1,
@@ -160,31 +160,31 @@
       "sampleRate": 48000
     },
     "offline": {
-      "hash": "5ff8e2d7",
-      "sum": 124.04350457736292
+      "hash": "4101fc5f",
+      "sum": 124.0434726885578
     },
     "stableAcrossCalls": true
   },
   "canvas2d": {
-    "getImageData": "22326656",
+    "getImageData": "fabdfdad",
     "getImageDataBytes": 67200,
     "isPointInPath": true,
     "stableAcrossCalls": true,
     "textMetrics": "213.076171875|10.021484375|2.9462890625|-1.1484375|212.1259765625|13|3",
-    "toDataURL": "00573665",
+    "toDataURL": "6a18e48d",
     "winding": false
   },
   "clientHints": {
     "architecture": "x86",
     "bitness": "64",
-    "brands": "Chromium/158,Not.A/Brand/24,Google Chrome/158",
+    "brands": "Google Chrome/159,Not/A)Brand/8,Chromium/159",
     "formFactors": "Desktop",
-    "fullVersionList": "Chromium/158.0.8127.89,Not.A/Brand/24.0.0.0,Google Chrome/158.0.8127.89",
+    "fullVersionList": "Google Chrome/159.0.8154.59,Not/A)Brand/8.0.0.0,Chromium/159.0.8154.59",
     "mobile": false,
     "model": "",
     "platform": "Windows",
     "platformVersion": "15.0.0",
-    "uaFullVersion": "158.0.8127.89",
+    "uaFullVersion": "159.0.8154.59",
     "wow64": false
   },
   "clientRects": {
@@ -262,7 +262,7 @@
     "iframe:about:blank": {
       "availHeight": 1032,
       "calendar": "gregory",
-      "canvasHash": "1a50990f",
+      "canvasHash": "4fc701b7",
       "deviceMemory": 16,
       "devicePixelRatio": 1,
       "hardwareConcurrency": 12,
@@ -277,14 +277,14 @@
       "screenWidth": 1920,
       "timezone": "America/New_York",
       "timezoneOffset": 300,
-      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
       "webdriver": false,
       "webglUnmasked": "Google Inc. (NVIDIA) :: ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)"
     },
     "iframe:cross-origin": {
       "availHeight": 1032,
       "calendar": "gregory",
-      "canvasHash": "1a50990f",
+      "canvasHash": "4fc701b7",
       "deviceMemory": 16,
       "devicePixelRatio": 1,
       "hardwareConcurrency": 12,
@@ -299,14 +299,14 @@
       "screenWidth": 1920,
       "timezone": "America/New_York",
       "timezoneOffset": 300,
-      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
       "webdriver": false,
       "webglUnmasked": "Google Inc. (NVIDIA) :: ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)"
     },
     "iframe:same-origin": {
       "availHeight": 1032,
       "calendar": "gregory",
-      "canvasHash": "1a50990f",
+      "canvasHash": "4fc701b7",
       "deviceMemory": 16,
       "devicePixelRatio": 1,
       "hardwareConcurrency": 12,
@@ -321,14 +321,14 @@
       "screenWidth": 1920,
       "timezone": "America/New_York",
       "timezoneOffset": 300,
-      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
       "webdriver": false,
       "webglUnmasked": "Google Inc. (NVIDIA) :: ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)"
     },
     "iframe:srcdoc": {
       "availHeight": 1032,
       "calendar": "gregory",
-      "canvasHash": "1a50990f",
+      "canvasHash": "4fc701b7",
       "deviceMemory": 16,
       "devicePixelRatio": 1,
       "hardwareConcurrency": 12,
@@ -343,14 +343,14 @@
       "screenWidth": 1920,
       "timezone": "America/New_York",
       "timezoneOffset": 300,
-      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
       "webdriver": false,
       "webglUnmasked": "Google Inc. (NVIDIA) :: ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)"
     },
     "main": {
       "availHeight": 1032,
       "calendar": "gregory",
-      "canvasHash": "1a50990f",
+      "canvasHash": "4fc701b7",
       "deviceMemory": 16,
       "devicePixelRatio": 1,
       "hardwareConcurrency": 12,
@@ -365,13 +365,13 @@
       "screenWidth": 1920,
       "timezone": "America/New_York",
       "timezoneOffset": 300,
-      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
       "webdriver": false,
       "webglUnmasked": "Google Inc. (NVIDIA) :: ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)"
     },
     "serviceWorker": {
       "calendar": "gregory",
-      "canvasHash": "3e4bc2f4",
+      "canvasHash": "fb7eb2a7",
       "deviceMemory": 16,
       "hardwareConcurrency": 12,
       "language": "en-US",
@@ -381,7 +381,7 @@
       "platform": "Win32",
       "timezone": "America/New_York",
       "timezoneOffset": 300,
-      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
       "userAgentDataMobile": false,
       "userAgentDataPlatform": "Windows",
       "webdriver": null,
@@ -390,7 +390,7 @@
     },
     "sharedWorker": {
       "calendar": "gregory",
-      "canvasHash": "1a50990f",
+      "canvasHash": "4fc701b7",
       "deviceMemory": 16,
       "hardwareConcurrency": 12,
       "language": "en-US",
@@ -400,7 +400,7 @@
       "platform": "Win32",
       "timezone": "America/New_York",
       "timezoneOffset": 300,
-      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
       "userAgentDataMobile": false,
       "userAgentDataPlatform": "Windows",
       "webdriver": null,
@@ -409,7 +409,7 @@
     },
     "worker": {
       "calendar": "gregory",
-      "canvasHash": "1a50990f",
+      "canvasHash": "4fc701b7",
       "deviceMemory": 16,
       "hardwareConcurrency": 12,
       "language": "en-US",
@@ -419,7 +419,7 @@
       "platform": "Win32",
       "timezone": "America/New_York",
       "timezoneOffset": 300,
-      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
       "userAgentDataMobile": false,
       "userAgentDataPlatform": "Windows",
       "webdriver": null,
@@ -538,9 +538,9 @@
       }
     },
     "nativeToString": "hardwareConcurrency:native,userAgent:native,width:native",
-    "performanceNowPrecision": 0.10000002384185792,
+    "performanceNowPrecision": 0,
     "toStringTag": "[object Navigator]",
-    "totalJSHeapSize": 8097964
+    "totalJSHeapSize": 8128743
   },
   "fonts": {
     "baselineWidths": {
@@ -641,7 +641,7 @@
             null,
             null
           ],
-          "t": 613
+          "t": 701
         }
       ]
     },
@@ -673,7 +673,7 @@
   },
   "navigator": {
     "appName": "Netscape",
-    "appVersion": "5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "appVersion": "5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
     "cookieEnabled": true,
     "deviceMemory": 16,
     "doNotTrack": null,
@@ -697,7 +697,7 @@
     "plugins": "PDF Viewer|internal-pdf-viewer|Portable Document Format~Chrome PDF Viewer|internal-pdf-viewer|Portable Document Format~Chromium PDF Viewer|internal-pdf-viewer|Portable Document Format~Microsoft Edge PDF Viewer|internal-pdf-viewer|Portable Document Format~WebKit built-in PDF|internal-pdf-viewer|Portable Document Format",
     "product": "Gecko",
     "productSub": "20030107",
-    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
     "vendor": "Google Inc.",
     "webdriver": false
   },
@@ -831,7 +831,7 @@
         "VERTEX_SHADER.MEDIUM_FLOAT": "127,127,23"
       },
       "render": {
-        "readPixels": "762ba40e",
+        "readPixels": "fc129e29",
         "stableAcrossCalls": true
       },
       "unmasked": {
@@ -957,7 +957,7 @@
         "VERTEX_SHADER.MEDIUM_FLOAT": "127,127,23"
       },
       "render": {
-        "readPixels": "762ba40e",
+        "readPixels": "fc129e29",
         "stableAcrossCalls": true
       },
       "unmasked": {
@@ -967,7 +967,7 @@
     }
   },
   "webgpu": {
-    "architecture": "ada",
+    "architecture": "lovelace",
     "description": "",
     "device": "",
     "features": "depth-clip-control,depth32float-stencil8,float32-filterable,indirect-first-instance,rg11b10ufloat-renderable,shader-f16,texture-compression-bc,timestamp-query",
