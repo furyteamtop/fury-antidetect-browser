@@ -3247,6 +3247,20 @@ pub async fn export_project(
     .await?)
 }
 
+/// Every project into a folder, one file each, under one passphrase.
+#[tauri::command]
+pub async fn export_all_projects(
+    path: String,
+    passphrase: String,
+    with_data: bool,
+) -> R<serde_json::Value> {
+    Ok(crate::agent::call(
+        "projects.export_all",
+        serde_json::json!({ "path": path, "passphrase": passphrase, "with_data": with_data }),
+    )
+    .await?)
+}
+
 /// The folder a bare file name in the export field lands in, so the field can
 /// be prefilled with the whole path. Asked of the agent, which is the one that
 /// resolves the path when it writes.

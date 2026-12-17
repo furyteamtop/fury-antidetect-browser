@@ -1582,11 +1582,16 @@ export const api = {
   exportProject: (id: string, path: string, passphrase: string, withData = true):
     Promise<{ path: string; bytes: number }> =>
     cmd("export_project", { id, path, passphrase, withData }),
+  /** Every project into a folder, one .fury file each, one passphrase. */
+  exportAllProjects: (path: string, passphrase: string, withData = true):
+    Promise<{ path: string; projects: number; profiles: number; bytes: number }> =>
+    cmd("export_all_projects", { path, passphrase, withData }),
   /** Where a bare name in the export field lands (Downloads, else home). */
   exportDir: (): Promise<{ dir: string | null; sep: string }> =>
     cmd("export_dir"),
+  /** A .fury file, or a folder from exportAllProjects: every file in it. */
   importProject: (path: string, passphrase: string):
-    Promise<{ project_id: string; profiles: number }> =>
+    Promise<{ project_id: string | null; projects: number; profiles: number }> =>
     cmd("import_project", { path, passphrase }),
   trash: (): Promise<Profile[]> => cmd<Profile[]>("trash"),
   /** Both take the row's origin: the trash holds this machine's deletions and

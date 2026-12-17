@@ -544,6 +544,23 @@ impl Agent {
     /// directory check that returns on its first condition once there is
     /// nothing to move.
     /// The core to launch: found, and the Chrome this agent claims to be.
+    /// What an export needs to move a profile's cookies off this machine's
+    /// key: the browser, and the config it accepts.
+    fn export_core(
+        &self,
+        p: &Profile,
+    ) -> anyhow::Result<(std::path::PathBuf, serde_json::Value, String)> {
+        let (config, ui_locale) = quiet_config(p)?;
+        let binary = self.core().ok_or_else(|| {
+            anyhow::anyhow!(
+                "the cookies have to be converted before they can leave this \
+                 machine, and that needs the browser, which is not installed. \
+                 Download it and export again"
+            )
+        })?;
+        Ok((binary, config, ui_locale))
+    }
+
     fn core(&self) -> Option<std::path::PathBuf> {
         crate::core_binary().filter(|exe| crate::core_outdated(exe).is_none())
     }
@@ -2610,17 +2627,7 @@ impl Agent {
                     }
                 }
 
-                let core_for = |p: &Profile| -> anyhow::Result<(std::path::PathBuf, serde_json::Value, String)> {
-                    let (config, ui_locale) = quiet_config(p)?;
-                    let binary = self.core().ok_or_else(|| {
-                        anyhow::anyhow!(
-                            "the cookies have to be converted before they can leave this \
-                             machine, and that needs the browser, which is not installed. \
-                             Download it and export again"
-                        )
-                    })?;
-                    Ok((binary, config, ui_locale))
-                };
+                let core_for = |p: &Profile| self.export_core(p);
                 let bytes = Box::pin(crate::transfer::export_project(
                     &self.store, &id, &dest, &passphrase, with_data, paths::profile_dir, &core_for,
                 ))
@@ -2628,14 +2635,58 @@ impl Agent {
                 Ok(json!({ "path": dest.display().to_string(), "bytes": bytes }))
             }
 
+            // Every project at once, one file each, into a folder: the backup
+            // before an update or a move (transfer::export_all says why a
+            // folder). Refused while anything runs, for the reason above.
+            "projects.export_all" => {
+                let dir = crate::transfer::user_file_path(&str_param(&params, "path")?)?;
+                let passphrase = str_param(&params, "passphrase")?;
+                let with_data = params
+                    .get("with_data")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                if !self.running.lock().await.is_empty() {
+                    anyhow::bail!(
+                        "close every open profile first — a browser writes its cookies on its \
+                         own schedule, and copying them while it runs produces a profile that \
+                         restores logged out"
+                    );
+                }
+                let core_for = |p: &Profile| self.export_core(p);
+                let files = Box::pin(crate::transfer::export_all(
+                    &self.store, &dir, &passphrase, with_data, paths::profile_dir, &core_for,
+                ))
+                .await?;
+                Ok(json!({
+                    "path": dir.display().to_string(),
+                    "projects": files.len(),
+                    "profiles": files.iter().map(|f| f.profiles).sum::<usize>(),
+                    "bytes": files.iter().map(|f| f.bytes).sum::<u64>(),
+                    "files": files,
+                }))
+            }
+
+            // A file is one project; a folder is what "export all" wrote, and
+            // every file in it comes back.
             "projects.import" => {
                 let src = crate::transfer::user_file_path(&str_param(&params, "path")?)?;
                 let passphrase = str_param(&params, "passphrase")?;
+                if src.is_dir() {
+                    let got = crate::transfer::import_dir(
+                        &self.store, &src, &passphrase, paths::profile_dir,
+                    )
+                    .await?;
+                    return Ok(json!({
+                        "project_id": got.first().map(|(id, _)| id.clone()),
+                        "projects": got.len(),
+                        "profiles": got.iter().map(|(_, n)| n).sum::<usize>(),
+                    }));
+                }
                 let (project_id, count) = crate::transfer::import_project(
                     &self.store, &src, &passphrase, paths::profile_dir,
                 )
                 .await?;
-                Ok(json!({ "project_id": project_id, "profiles": count }))
+                Ok(json!({ "project_id": project_id, "projects": 1, "profiles": count }))
             }
 
             // Seal a profile into a bundle, and open one back.

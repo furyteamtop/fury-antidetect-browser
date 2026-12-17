@@ -811,6 +811,43 @@ export function App() {
           }
   };
 
+  // Every project at once, for a backup before an update or a move. A folder
+  // of ordinary .fury files: the agent says why not one file.
+  const exportAllProjects = async () => {
+          const stamp = new Date().toISOString().slice(0, 10);
+          const where = await api.exportDir().catch(() => null);
+          const folder = `Fury-backup-${stamp}`;
+          const path = await ask({
+            title: t("ex.exportAllTitle"),
+            detail: t("ex.exportAllDetail"),
+            placeholder: t("ex.folder"),
+            initial: where?.dir ? `${where.dir}${where.sep}${folder}` : folder,
+            confirmLabel: t("ex.exportAllConfirm"),
+          });
+          if (!path) return;
+          const pass = await ask({
+            title: t("ex.passphrase"),
+            detail: t("ex.exportDetail"),
+            placeholder: t("ex.passphrase"),
+            confirmLabel: t("ex.exportAllConfirm"),
+          });
+          if (!pass) return;
+          try {
+            const r = await api.exportAllProjects(path, pass);
+            setNotice({
+              text: t("ex.doneAll", {
+                projects: r.projects,
+                profiles: r.profiles,
+                mb: Math.max(1, Math.round(r.bytes / 1048576)),
+                path: r.path,
+              }),
+              forProfile: null,
+            });
+          } catch (e) {
+            setError(say(e));
+          }
+  };
+
   const importProject = async () => {
           const path = await ask({
             title: t("ex.importTitle"),
@@ -827,7 +864,12 @@ export function App() {
           if (!pass) return;
           try {
             const r = await api.importProject(path, pass);
-            setNotice({ text: t("ex.imported", { n: r.profiles }), forProfile: null });
+            setNotice({
+              text: r.projects > 1
+                ? t("ex.importedAll", { projects: r.projects, n: r.profiles })
+                : t("ex.imported", { n: r.profiles }),
+              forProfile: null,
+            });
             await load();
           } catch (e) {
             setError(say(e));
@@ -2030,6 +2072,7 @@ export function App() {
             initialTab={settingsTab}
             hasProject={active !== null}
             onExport={exportProject}
+            onExportAll={exportAllProjects}
             onImport={importProject}
             onChanged={setShell}
             onEnrol={() => {

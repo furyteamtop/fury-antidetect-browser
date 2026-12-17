@@ -77,18 +77,148 @@ pub async fn export_project(
     profile_dir: impl Fn(&str) -> PathBuf,
     core_for: &CoreFor<'_>,
 ) -> anyhow::Result<u64> {
-    if passphrase.chars().count() < 8 {
-        anyhow::bail!("the passphrase must be at least 8 characters — this file holds live accounts");
-    }
-
+    check_passphrase(passphrase)?;
     let project = store
         .projects()
         .await?
         .into_iter()
         .find(|p| p.id == project_id)
         .ok_or_else(|| anyhow::anyhow!("no such project"))?;
-
     let profiles = store.profiles(Some(project_id)).await?;
+    export_profiles(store, &project.name, profiles, dest, passphrase, with_data, &profile_dir, core_for).await
+}
+
+fn check_passphrase(passphrase: &str) -> anyhow::Result<()> {
+    if passphrase.chars().count() < 8 {
+        anyhow::bail!("the passphrase must be at least 8 characters — this file holds live accounts");
+    }
+    Ok(())
+}
+
+/// One file of an "everything" export.
+#[derive(Serialize)]
+pub struct Exported {
+    pub project: String,
+    pub path: PathBuf,
+    pub profiles: usize,
+    pub bytes: u64,
+}
+
+/// The name a profile with no live project travels under. It becomes the
+/// project it lands in, because an import always makes one.
+const NO_PROJECT: &str = "No project";
+
+/// Every project into `dir`, one ordinary export file each, all under one
+/// passphrase -- the backup someone makes before an update or a move.
+///
+/// A folder of files rather than one file: an export is built in memory, and
+/// a whole installation is many profiles of tens to hundreds of megabytes.
+/// One project at a time is what a single export already holds; all of them
+/// at once is what would run a machine out of memory. And each file is the
+/// ordinary format, so any single project still restores on its own.
+///
+/// Profiles that are in no project -- taken out of one, or left by a deleted
+/// one -- go into a file of their own. A backup that silently skipped them
+/// would be found out on the day it is needed.
+pub async fn export_all(
+    store: &Store,
+    dir: &Path,
+    passphrase: &str,
+    with_data: bool,
+    profile_dir: impl Fn(&str) -> PathBuf,
+    core_for: &CoreFor<'_>,
+) -> anyhow::Result<Vec<Exported>> {
+    check_passphrase(passphrase)?;
+
+    let projects = store.projects().await?;
+    let all = store.profiles(None).await?;
+    let mut groups: Vec<(String, Vec<Profile>)> = projects
+        .iter()
+        .map(|p| {
+            let members = all.iter().filter(|f| f.project_id.as_deref() == Some(p.id.as_str())).cloned().collect();
+            (p.name.clone(), members)
+        })
+        .collect();
+    let loose: Vec<Profile> = all
+        .iter()
+        .filter(|f| !f.project_id.as_ref().is_some_and(|id| projects.iter().any(|p| &p.id == id)))
+        .cloned()
+        .collect();
+    if !loose.is_empty() {
+        groups.push((NO_PROJECT.to_string(), loose));
+    }
+    if groups.is_empty() {
+        anyhow::bail!("there is nothing to export: no projects and no profiles on this machine");
+    }
+
+    // A folder that already holds exports is refused rather than added to:
+    // importing the folder brings back every file in it, and an old file
+    // beside the new ones would come back as a second copy of its project.
+    if dir.is_dir() && fury_files(dir)?.next().is_some() {
+        anyhow::bail!(
+            "{} already holds .fury files; choose an empty or new folder",
+            dir.display()
+        );
+    }
+    std::fs::create_dir_all(dir)?;
+    let _ = fury_platform::perms::owner_only_dir(dir);
+
+    let width = groups.len().to_string().len().max(2);
+    let mut out = Vec::new();
+    for (n, (name, profiles)) in groups.into_iter().enumerate() {
+        // Numbered, so two projects with one name stay two files and the
+        // folder lists in the order they were made.
+        let path = dir.join(format!("{:0width$}-{}.fury", n + 1, file_stem(&name)));
+        let count = profiles.len();
+        let bytes = export_profiles(store, &name, profiles, &path, passphrase, with_data, &profile_dir, core_for)
+            .await
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "project \"{name}\" was not exported ({e:#}). The {n} file(s) before it are in {}",
+                    dir.display()
+                )
+            })?;
+        out.push(Exported { project: name, path, profiles: count, bytes });
+    }
+    Ok(out)
+}
+
+/// Every `.fury` file in a folder, in name order.
+fn fury_files(dir: &Path) -> anyhow::Result<std::vec::IntoIter<PathBuf>> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("fury")))
+        .collect();
+    files.sort();
+    Ok(files.into_iter())
+}
+
+/// A project name as a file name on every system it may be restored on.
+/// Letters of any script are kept: a Cyrillic name turned into dashes is a
+/// folder of files nobody can tell apart.
+fn file_stem(name: &str) -> String {
+    let stem: String = name
+        .trim()
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .take(60)
+        .collect();
+    let stem = stem.trim_matches('-');
+    if stem.is_empty() { "project".to_string() } else { stem.to_string() }
+}
+
+/// One project's worth of profiles into one file.
+#[allow(clippy::too_many_arguments)]
+async fn export_profiles(
+    store: &Store,
+    project_name: &str,
+    profiles: Vec<Profile>,
+    dest: &Path,
+    passphrase: &str,
+    with_data: bool,
+    profile_dir: &impl Fn(&str) -> PathBuf,
+    core_for: &CoreFor<'_>,
+) -> anyhow::Result<u64> {
     let used: Vec<Proxy> = {
         let ids: Vec<String> = profiles
             .iter()
@@ -143,7 +273,7 @@ pub async fn export_project(
     }
 
     let manifest = Manifest {
-        project_name: project.name,
+        project_name: project_name.to_string(),
         exported_at: now(),
         profiles: profiles.clone(),
         proxies: used,
@@ -215,6 +345,43 @@ pub async fn export_project(
     // an inherited ACL is least predictable.
     let _ = fury_platform::perms::owner_only_file(dest);
     Ok(out.len() as u64)
+}
+
+/// Every `.fury` file in a folder back in -- what `export_all` wrote -- each
+/// into a new project, in file order. Returns the new projects and how many
+/// profiles each brought.
+///
+/// One file failing stops there and says which came in before it: importing
+/// the folder again would bring those back a second time, so the person has
+/// to know which they are.
+pub async fn import_dir(
+    store: &Store,
+    dir: &Path,
+    passphrase: &str,
+    profile_dir: impl Fn(&str) -> PathBuf,
+) -> anyhow::Result<Vec<(String, usize)>> {
+    let files: Vec<PathBuf> = fury_files(dir)?.collect();
+    if files.is_empty() {
+        anyhow::bail!("{} holds no .fury files", dir.display());
+    }
+    let mut done: Vec<(String, usize)> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    for file in &files {
+        let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        match import_project(store, file, passphrase, &profile_dir).await {
+            Ok(got) => {
+                done.push(got);
+                names.push(name);
+            }
+            Err(e) if done.is_empty() => return Err(e.context(format!("{name} was not imported"))),
+            Err(e) => anyhow::bail!(
+                "{name} was not imported ({e:#}). Already imported: {}. Import the remaining \
+                 files one by one rather than the folder again, or those come back twice",
+                names.join(", ")
+            ),
+        }
+    }
+    Ok(done)
 }
 
 /// Read a project back in, into a new project of its own.
@@ -690,6 +857,66 @@ mod tests {
             std::fs::read(profile_dir(&r.id).join("Cookies")).unwrap(),
             b"warm"
         );
+    }
+
+    /// "Export all": every project, and the profiles in none, come back on a
+    /// machine that never had them, from one folder and one passphrase.
+    #[tokio::test]
+    async fn every_project_and_the_loose_profiles_come_back_from_one_folder() {
+        let (s, dir) = store().await;
+        let first = s.default_project().await.unwrap();
+        let second = s.create_project("Магазин / DE", "").await.unwrap();
+        let a = s.upsert_profile(&profile(&first, "A")).await.unwrap();
+        let b = s.upsert_profile(&profile(&second, "B")).await.unwrap();
+        let loose = s.upsert_profile(&profile(&first, "Loose")).await.unwrap();
+        s.move_profiles(std::slice::from_ref(&loose), None).await.unwrap();
+
+        let src = dir.join("src");
+        let profile_dir = |pid: &str| src.join(pid);
+        for (id, body) in [(&a, b"a" as &[u8]), (&b, b"b"), (&loose, b"l")] {
+            std::fs::create_dir_all(profile_dir(id)).unwrap();
+            std::fs::write(profile_dir(id).join("Cookies"), body).unwrap();
+        }
+
+        let out = dir.join("backup");
+        let files = export_all(&s, &out, "correct horse battery", true, profile_dir, &no_core)
+            .await
+            .unwrap();
+        assert_eq!(files.len(), 3);
+        assert_eq!(files.iter().map(|f| f.profiles).sum::<usize>(), 3);
+        // The Cyrillic name stays readable; the slash does not become a folder.
+        assert!(
+            files.iter().any(|f| f.path.file_name().unwrap().to_string_lossy().ends_with("-Магазин---DE.fury")),
+            "{:?}",
+            files.iter().map(|f| &f.path).collect::<Vec<_>>()
+        );
+        assert_eq!(files[2].project, NO_PROJECT);
+
+        // A second run into the same folder would leave two copies to import.
+        let again = export_all(&s, &out, "correct horse battery", true, profile_dir, &no_core).await;
+        assert!(again.is_err());
+
+        // Another machine.
+        let (t, other) = store().await;
+        let dst = other.join("dst");
+        let got = import_dir(&t, &out, "correct horse battery", |pid: &str| dst.join(pid))
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 3);
+        let all = t.profiles(None).await.unwrap();
+        let mut names: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["A", "B", "Loose"]);
+        for p in &all {
+            let want: &[u8] = match p.name.as_str() { "A" => b"a", "B" => b"b", _ => b"l" };
+            assert_eq!(std::fs::read(dst.join(&p.id).join("Cookies")).unwrap(), want);
+            assert!(p.project_id.is_some(), "{} landed outside a project", p.name);
+        }
+
+        // The wrong passphrase stops at the first file, before anything lands.
+        let (u, _keep) = store().await;
+        assert!(import_dir(&u, &out, "wrong horse battery", |pid: &str| dst.join(pid)).await.is_err());
+        assert!(u.profiles(None).await.unwrap().is_empty());
     }
 
     /// #66: the other machine has none of the source's proxies. Imported into
