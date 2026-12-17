@@ -373,7 +373,10 @@ pub async fn import_dir(
                 done.push(got);
                 names.push(name);
             }
-            Err(e) if done.is_empty() => return Err(e.context(format!("{name} was not imported"))),
+            // The cause goes into the message itself, not into a context
+            // layer: the socket sends `to_string()`, which is the top layer
+            // only, and "x was not imported" without the why is no answer.
+            Err(e) if done.is_empty() => anyhow::bail!("{name} was not imported: {e:#}"),
             Err(e) => anyhow::bail!(
                 "{name} was not imported ({e:#}). Already imported: {}. Import the remaining \
                  files one by one rather than the folder again, or those come back twice",

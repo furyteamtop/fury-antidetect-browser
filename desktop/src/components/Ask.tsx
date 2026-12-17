@@ -77,6 +77,13 @@ export function useAsk(): {
               type={request.secret ? "password" : "text"}
               value={value}
               autoFocus
+              // What is typed here is a path, a name or an export passphrase,
+              // and macOS's text system would "fix" it: the WebView turned a
+              // typed gui-test-phrase into Gui-test-phrase on focus loss, so a
+              // backup was sealed or opened with a phrase nobody typed.
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
               placeholder={request.placeholder}
               onChange={(e) => setValue(e.target.value)}
             />
