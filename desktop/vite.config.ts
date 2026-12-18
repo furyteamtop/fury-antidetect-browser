@@ -6,6 +6,9 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  // Component and function names survive minification, so a crash written to
+  // agent.log by components/Crash.tsx names "ProfileTable", not "Xe".
+  esbuild: { keepNames: true },
   server: {
     port: 5273,
     strictPort: true,

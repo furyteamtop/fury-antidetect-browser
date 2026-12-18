@@ -486,6 +486,23 @@ td.actions > div.rowActions {
   flex-wrap: nowrap;
 }
 
+/* ProfileTable's SameWidth: every label in one grid cell, one visible, so
+   the box is as wide as the longest. */
+.sameWidth {
+  display: inline-grid;
+  justify-items: center;
+}
+.sameWidth > span {
+  grid-area: 1 / 1;
+}
+.sameWidth > span.unshown {
+  visibility: hidden;
+}
+/* A state reads from its dot: start there rather than centred. */
+.state .sameWidth {
+  justify-items: start;
+}
+
 td.nowrap {
   white-space: nowrap;
 }
@@ -764,6 +781,27 @@ input::placeholder {
 .error {
   margin: 0;
   color: #f0a08c;
+}
+
+/* What replaces a window that failed to render (components/Crash.tsx). The
+   body is overflow: hidden, so this scrolls inside itself. */
+.crash {
+  height: 100vh;
+  overflow: auto;
+  padding: var(--s-5);
+  box-sizing: border-box;
+}
+.crash pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12px;
+  max-height: 50vh;
+  overflow: auto;
+  padding: var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  user-select: text;
 }
 
 /* ---- login / first run -------------------------------------------------- */

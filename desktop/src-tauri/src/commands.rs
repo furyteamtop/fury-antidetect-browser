@@ -417,6 +417,55 @@ pub async fn download_core(_state: State<'_, AppState>) -> Result<(), ApiErr> {
         .map_err(ApiErr::from)
 }
 
+/// A failure in the window, written into agent.log: the file a bug report
+/// already carries, so "the window went black" arrives with its cause. The
+/// agent owns the file and opens it in append mode; one short line appended
+/// from here lands whole beside its own. Nothing is created: without an agent
+/// log there is no report this line could travel in.
+#[tauri::command]
+pub fn ui_error(message: String) {
+    append_ui_error(
+        &fury_platform::dirs::data_dir().join("logs").join("agent.log"),
+        &message,
+    );
+}
+
+fn append_ui_error(path: &std::path::Path, message: &str) {
+    use std::io::Write;
+    let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) else {
+        return;
+    };
+    // One line per report, as the agent writes them, so grep finds it whole.
+    let one_line: String = message.chars().take(8000).collect::<String>().replace('\n', " | ");
+    let _ = writeln!(f, "{}  ERROR fury_desktop::window: {one_line}", utc_now());
+}
+
+/// 2026-12-18T09:07:45Z. The agent's log stamps lines in UTC; a desktop line
+/// in local time would sort hours away from the agent lines around it.
+fn utc_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Days to a civil date (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
 #[tauri::command]
 pub async fn shell_state(state: State<'_, AppState>) -> Result<Shell, ApiErr> {
     let mode = mode_of(&state);
@@ -5361,5 +5410,39 @@ mod upload_tests {
         let body = upload_body(&p, Some("p".into()));
         assert_eq!(body["timezone"], serde_json::json!("Europe/Berlin"));
         assert_eq!(body["languages"], serde_json::json!(["de-DE", "de"]));
+    }
+}
+
+#[cfg(test)]
+mod ui_error_tests {
+    #[test]
+    fn ui_error_lines_are_stamped_in_utc_like_the_agents() {
+        let now = super::utc_now();
+        assert_eq!(now.len(), 20, "{now}");
+        let today = std::process::Command::new("date")
+            .args(["-u", "+%Y-%m-%dT%H:%M"])
+            .output()
+            .unwrap();
+        assert!(now.starts_with(String::from_utf8_lossy(&today.stdout).trim()), "{now}");
+    }
+
+    #[test]
+    fn a_window_error_is_one_line_appended_to_an_existing_log_only() {
+        let dir = std::env::temp_dir().join(format!("fury-ui-error-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("agent.log");
+        std::fs::write(&log, "agent line\n").unwrap();
+        super::append_ui_error(&log, "render: TypeError: x is null\n    at ProfileTable");
+        let text = std::fs::read_to_string(&log).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        assert_eq!(lines[0], "agent line");
+        assert!(lines[1].ends_with("ERROR fury_desktop::window: render: TypeError: x is null |     at ProfileTable"), "{}", lines[1]);
+
+        // No log, no file: the report has nowhere to travel.
+        let missing = dir.join("none.log");
+        super::append_ui_error(&missing, "x");
+        assert!(!missing.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

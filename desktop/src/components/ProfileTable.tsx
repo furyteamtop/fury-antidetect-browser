@@ -214,6 +214,11 @@ export function ProfileTable({
     return <p className="empty pad">{t("row.emptyProject")}</p>;
   }
 
+  // The labels a row changes between when a profile is opened, each set laid
+  // out whole in every row (SameWidth below).
+  const launchLabels = [t("row.open"), t("row.opening"), t("row.close")];
+  const stateLabels = [t("row.openHere"), t("row.idle")];
+
   const visible = windowed ? profiles.slice(range.start, range.end) : profiles;
   const columns = 6 + (showProject ? 1 : 0);
 
@@ -438,13 +443,13 @@ export function ProfileTable({
                     Read as an offer to do something, which is what an
                     imperative is, and it was reported as exactly that: "if it
                     means it is open somewhere, then it is not Open". */}
-                {open && <span className="state mineLock">{t("row.openHere")}</span>}
+                {open && <span className="state mineLock"><SameWidth labels={stateLabels} show={0} /></span>}
                 {!open && locked && (
                   <span className="state lock">
                     {t("row.inUse", { who: p.lock!.user_email, machine: p.lock!.machine_name })}
                   </span>
                 )}
-                {!open && !locked && <span className="state free">{t("row.idle")}</span>}
+                {!open && !locked && <span className="state free"><SameWidth labels={stateLabels} show={1} /></span>}
                 {/* The account's own stage beside the lock's state (5.5).
                     Known stages are translated and coloured; anything else is
                     shown as typed. */}
@@ -488,12 +493,12 @@ export function ProfileTable({
                     title={verdict.level === "block" ? `${t("row.fixFirst")}: ${verdictText}` : undefined}
                     onClick={() => onLaunch(p)}
                   >
-                    {starting ? t("row.opening") : t("row.open")}
+                    <SameWidth labels={launchLabels} show={starting ? 1 : 0} />
                   </button>
                 )}
                 {open && (
                   <button className="ghost" disabled={busy} onClick={() => onStop(p)}>
-                    {t("row.close")}
+                    <SameWidth labels={launchLabels} show={2} />
                   </button>
                 )}
                 {!open && locked && canForce && (
@@ -559,3 +564,24 @@ const WINDOW_FROM = 150;
 /** Rows rendered beyond each edge of the viewport, so a wheel tick never
  *  reaches a blank row before the next range is set. */
 const BUFFER = 12;
+
+/** One of several labels, in a box as wide as the widest of them.
+ *
+ *  A row's labels change when its profile is opened: Open, then Opening…,
+ *  then Close, and Idle becomes Open here. Each change resized its column,
+ *  the table gave the width back by narrowing the others, and at some window
+ *  widths every row in the list took one more line. 100 rows grew by 1 950 px
+ *  and the rows above the viewport pushed the list away while a profile
+ *  started, then pulled it back once it was open (tester on an M1,
+ *  18.12.2026; measured for 1 145-1 270 px windows). WebKit has no scroll
+ *  anchoring to hide it. Laying out every label and hiding all but one keeps
+ *  the cell the same width in every state, in every language. */
+function SameWidth({ labels, show }: { labels: string[]; show: number }) {
+  return (
+    <span className="sameWidth">
+      {labels.map((label, i) => (
+        <span key={i} className={i === show ? undefined : "unshown"}>{label}</span>
+      ))}
+    </span>
+  );
+}

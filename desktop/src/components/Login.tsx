@@ -63,7 +63,7 @@ export function Login({
     if (!awaitingKey) return;
     void api.ownVerifyCode().then(setOwnCode, () => setOwnCode(null));
   }, [awaitingKey]);
-  const { t } = useI18n();
+  const { t, say } = useI18n();
   // "Forgot password?" (docs/25): a screen of its own while it lasts.
   const [recovering, setRecovering] = useState(false);
 
@@ -112,8 +112,12 @@ export function Login({
       // both read as a mistyped password to somebody who had typed it right.
       const err = e as { code?: string; status?: number; message?: string } | null;
       if (err?.status === 401) setError(challenge ? t("auth.wrongCode") : t("auth.wrong"));
-      else if (err?.code === "err.ipNotAllowed" || err?.code === "err.staleOrgKey") setError(t(err.code));
-      else setError(err?.message || (challenge ? t("auth.wrongCode") : t("auth.wrong")));
+      // Every refusal with a code has a sentence of its own. Until 0.10.2 only
+      // two were looked up here, and the sign-in throttle (too_many_sign_ins,
+      // 12.12) reached a tester on 18.12 as "Request failed (403)." after
+      // eight wrong passwords, which read as the server being broken.
+      else if (err?.code || err?.message) setError(say(e));
+      else setError(challenge ? t("auth.wrongCode") : t("auth.wrong"));
     } finally {
       setBusy(false);
     }

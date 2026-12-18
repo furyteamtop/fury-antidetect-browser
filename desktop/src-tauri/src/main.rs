@@ -111,6 +111,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::shell_state,
+            commands::ui_error,
             commands::download_core,
             commands::set_server,
             commands::invitation,
