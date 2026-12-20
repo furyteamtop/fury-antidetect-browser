@@ -84,28 +84,59 @@ fn asset_infix() -> &'static str {
 const RELEASES: &str =
     "https://api.github.com/repos/furyteamtop/fury-antidetect-browser/releases?per_page=10";
 
+/// The web page, not the API: GitHub answers it with a redirect to the newest
+/// release's tag, and it is not counted against the API's limit.
+const LATEST_PAGE: &str = "https://github.com/furyteamtop/fury-antidetect-browser/releases/latest";
+const DOWNLOAD_BASE: &str = "https://github.com/furyteamtop/fury-antidetect-browser/releases/download";
+
+const AGENT_UA: &str = concat!("fury-agent/", env!("CARGO_PKG_VERSION"));
+
 /// Name and URL of the newest core asset for this platform.
 ///
-/// `/releases/latest` is deliberately not used: it excludes pre-releases, and
-/// every release this project has made so far is one. Asking for the list and
-/// taking the first entry gets the newest either way.
+/// The API first, because it sees every release and its real asset names. It
+/// allows 60 unauthenticated requests an hour per IP, and a shared proxy or VPN
+/// exit spends that on everybody behind it: a user in #71 (19.12.2026) got 403
+/// through every proxy mode they tried. When the API refuses, the release page
+/// still answers, so the name is built from the tag it redirects to.
 async fn newest_asset(client: &reqwest::Client) -> Result<(String, String)> {
-    let releases: serde_json::Value = client
+    let api_err = match newest_asset_api(client).await {
+        Ok(found) => return Ok(found),
+        Err(e) => e,
+    };
+    tracing::warn!(error = %format!("{api_err:#}"), "release list refused; trying the releases page");
+    match newest_asset_page(client).await {
+        Ok(found) => Ok(found),
+        Err(page_err) => Err(page_err.context(format!(
+            "{api_err:#}; the releases page did not help either"
+        ))),
+    }
+}
+
+async fn newest_asset_api(client: &reqwest::Client) -> Result<(String, String)> {
+    let response = client
         .get(RELEASES)
         // GitHub rejects requests with no user agent. Naming the product and
         // version rather than pretending to be a browser: this request is the
         // agent asking for its own updates, and saying so is honest and also
         // what makes a rate-limit complaint traceable to us.
-        .header("User-Agent", concat!("fury-agent/", env!("CARGO_PKG_VERSION")))
+        .header("User-Agent", AGENT_UA)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
-        .context("asking GitHub for the release list")?
-        .error_for_status()
-        .context("GitHub refused the release list")?
-        .json()
-        .await
-        .context("reading the release list")?;
+        .context("asking GitHub for the release list")?;
+    let status = response.status();
+    if !status.is_success() {
+        // GitHub says why in the body ("API rate limit exceeded for ..."); the
+        // bare status alone left #71 guessing at proxies.
+        let body = response.text().await.unwrap_or_default();
+        let why = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v.get("message")?.as_str().map(str::to_string))
+            .unwrap_or_default();
+        anyhow::bail!("GitHub refused the release list: {status} {why}");
+    }
+    let releases: serde_json::Value =
+        response.json().await.context("reading the release list")?;
 
     let infix = asset_infix();
     let assets = releases
@@ -133,6 +164,73 @@ async fn newest_asset(client: &reqwest::Client) -> Result<(String, String)> {
         "no core asset for {infix} in the latest releases. The releases page has \
          the file if this is wrong; install it with `fury-agent install-core <file>`"
     )
+}
+
+/// The newest release's tag from where `/releases/latest` redirects, and the
+/// core's URL built from it the way package.sh names it.
+///
+/// HEAD, so the page itself is not fetched. Only the Latest release is seen this
+/// way, which is fine: every release since 0.2.23 is marked Latest when cut.
+async fn newest_asset_page(client: &reqwest::Client) -> Result<(String, String)> {
+    let response = client
+        .head(LATEST_PAGE)
+        .header("User-Agent", AGENT_UA)
+        .send()
+        .await
+        .context("asking GitHub for the latest release page")?
+        .error_for_status()
+        .context("GitHub refused the latest release page")?;
+    let tag = tag_from_release_url(response.url().as_str()).with_context(|| {
+        format!("the latest release page went to {}, not to a release", response.url())
+    })?;
+    let version = tag.strip_prefix('v').unwrap_or(tag);
+    let name = format!("fury-core-{version}-{}.tar.xz", asset_infix());
+    let url = format!("{DOWNLOAD_BASE}/{tag}/{name}");
+    Ok((name, url))
+}
+
+/// `https://github.com/o/r/releases/tag/v0.10.2` -> `v0.10.2`.
+fn tag_from_release_url(url: &str) -> Option<&str> {
+    let tag = url.split("/releases/tag/").nth(1)?;
+    let tag = tag.split(['?', '#', '/']).next()?;
+    (!tag.is_empty()).then_some(tag)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tag_from_release_url;
+
+    #[test]
+    fn tag_from_redirect() {
+        assert_eq!(
+            tag_from_release_url(
+                "https://github.com/furyteamtop/fury-antidetect-browser/releases/tag/v0.10.2"
+            ),
+            Some("v0.10.2")
+        );
+        assert_eq!(
+            tag_from_release_url("https://github.com/o/r/releases/tag/v1.2.3?x=1"),
+            Some("v1.2.3")
+        );
+        assert_eq!(tag_from_release_url("https://github.com/o/r/releases"), None);
+        assert_eq!(tag_from_release_url("https://github.com/o/r/releases/tag/"), None);
+    }
+
+    /// Network, so not in the normal run: `cargo test -- --ignored page_fallback`.
+    #[tokio::test]
+    #[ignore]
+    async fn page_fallback_finds_a_real_asset() {
+        let client = reqwest::Client::new();
+        let (name, url) = super::newest_asset_page(&client).await.unwrap();
+        eprintln!("{name} {url}");
+        let r = client
+            .head(&url)
+            .header("User-Agent", super::AGENT_UA)
+            .send()
+            .await
+            .unwrap();
+        assert!(r.status().is_success(), "{} for {url}", r.status());
+    }
 }
 
 /// Download the newest core for this platform and install it.
@@ -176,7 +274,7 @@ async fn run(shared: &Shared) -> Result<PathBuf> {
 
     let mut response = client
         .get(&url)
-        .header("User-Agent", concat!("fury-agent/", env!("CARGO_PKG_VERSION")))
+        .header("User-Agent", AGENT_UA)
         .send()
         .await
         .context("starting the download")?
