@@ -1,28 +1,47 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { api } from "../api";
 import { useI18n } from "../i18n";
 import { Icon, IconButton } from "./Icon";
 
-/** The proxy shop Fury is partnered with, agreed 03.11.2026.
+/** The proxy shops Fury is partnered with: proxys.io agreed 03.11.2026,
+ *  Proxyline added 21.12.2026.
  *
- *  Said to be a partner on the card itself: Fury is open source and handed to
+ *  Said to be partners on the card itself: Fury is open source and handed to
  *  careful people, and an advert dressed as advice would cost more trust than
- *  it earns. The codes are the part that counts — the shop ties them to the
- *  referral account, so a purchase with a code counts even when the person
- *  never followed the link. Nothing is fetched or reported: the link opens in
- *  the system browser and the codes are plain text. */
-const PROXYS_URL = "https://proxys.io/?refid=278406";
-
-const PROXYS_CODES: { code: string; detail: "partner.fury10" | "partner.fury35" }[] = [
-  { code: "FURY10", detail: "partner.fury10" },
-  { code: "FURY35", detail: "partner.fury35" },
+ *  it earns. A shop's codes are tied to the referral account, so a purchase
+ *  with a code counts even when the person never followed the link; a shop
+ *  without codes counts by the link alone, and its text promises no discount.
+ *  Nothing is fetched or reported: the link opens in the system browser and
+ *  the codes are plain text. */
+const SHOPS: {
+  name: string;
+  url: string;
+  detail: "partner.proxysDetail" | "partner.proxylineDetail";
+  codes: { code: string; detail: "partner.fury10" | "partner.fury35" }[];
+}[] = [
+  {
+    name: "proxys.io",
+    url: "https://proxys.io/?refid=278406",
+    detail: "partner.proxysDetail",
+    codes: [
+      { code: "FURY10", detail: "partner.fury10" },
+      { code: "FURY35", detail: "partner.fury35" },
+    ],
+  },
+  {
+    name: "proxyline.net",
+    url: "https://proxyline.net/?ref=489541",
+    detail: "partner.proxylineDetail",
+    codes: [],
+  },
 ];
 
-/** The card: the shop, its two codes with a copy button each, and the link.
- *  `onHide` puts a close button on it, for the copy the proxies toolbar opens. */
+/** The card: every shop with its own link, and a copy button for each code.
+ *  `onHide` adds a heading with a close button, for the copy the proxies
+ *  toolbar opens. */
 export function PartnerCard({ onHide }: { onHide?: () => void }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState<string | null>(null);
@@ -43,29 +62,38 @@ export function PartnerCard({ onHide }: { onHide?: () => void }) {
 
   return (
     <div className="partnerCard">
-      <div className="productRow">
-        <span className="productIcon">
-          <Icon name="globe" size={18} />
-        </span>
-        <div className="productText">
-          <div className="productName">
-            proxys.io <span className="badge">{t("partner.badge")}</span>
+      {onHide && (
+        <div className="productRow">
+          <div className="productText productName">{t("partner.buy")}</div>
+          <IconButton icon="close" label={t("partner.hide")} onClick={onHide} />
+        </div>
+      )}
+      {SHOPS.map((shop) => (
+        <Fragment key={shop.name}>
+          <div className="productRow">
+            <span className="productIcon">
+              <Icon name="globe" size={18} />
+            </span>
+            <div className="productText">
+              <div className="productName">
+                {shop.name} <span className="badge">{t("partner.badge")}</span>
+              </div>
+              <div className="muted small">{t(shop.detail)}</div>
+            </div>
+            <button className="primary" onClick={() => void api.openUrl(shop.url)}>
+              {t("partner.open")} <Icon name="external" size={13} />
+            </button>
           </div>
-          <div className="muted small">{t("partner.proxysDetail")}</div>
-        </div>
-        <button className="primary" onClick={() => void api.openUrl(PROXYS_URL)}>
-          {t("partner.open")} <Icon name="external" size={13} />
-        </button>
-        {onHide && <IconButton icon="close" label={t("partner.hide")} onClick={onHide} />}
-      </div>
-      {PROXYS_CODES.map((c) => (
-        <div key={c.code} className="productRow partnerCode">
-          <code className="mono">{c.code}</code>
-          <span className="productText small">{t(c.detail)}</span>
-          <button className="ghost" onClick={() => void copy(c.code)}>
-            <Icon name="copy" size={13} /> {copied === c.code ? t("partner.copied") : t("partner.copy")}
-          </button>
-        </div>
+          {shop.codes.map((c) => (
+            <div key={c.code} className="productRow partnerCode">
+              <code className="mono">{c.code}</code>
+              <span className="productText small">{t(c.detail)}</span>
+              <button className="ghost" onClick={() => void copy(c.code)}>
+                <Icon name="copy" size={13} /> {copied === c.code ? t("partner.copied") : t("partner.copy")}
+              </button>
+            </div>
+          ))}
+        </Fragment>
       ))}
       <p className="muted small partnerNote">{copyFailed ? t("partner.copyFailed") : t("partner.note")}</p>
     </div>

@@ -168,7 +168,8 @@
   .phone { width: 92px; height: 132px; border: 1px solid var(--line-2); border-radius: 15px; background: var(--bg); padding: 12px 9px; display: flex; flex-direction: column; justify-content: flex-end; font: 10.5px/1.35 var(--mono); color: var(--dim); }
   .phone b { color: var(--text); font-weight: 500; display: block; }
   .partner { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; border: 1px solid #4a2517; background: var(--accent-tint); border-radius: 14px; padding: 18px 22px; }
-  .partner > div { flex: 1 1 340px; min-width: 0; }
+  .partner > div:first-child { flex: 1 1 340px; min-width: 0; }
+  .partner .shops { display: flex; flex-wrap: wrap; gap: 10px; }
   .partner p { color: #d9b8ab; font-size: 14.5px; margin-top: 4px; }
   .partner code { color: #fff; }
   @media (max-width: 900px) { .card.w2, .card.w3 { grid-column: span 3; } }
@@ -252,7 +253,7 @@
       <a href="https://github.com/{{REPO}}">GitHub</a>
     </nav>
     <div class="right">
-      <a class="btn small proxy" href="{{PROXY_URL}}" rel="sponsored noopener">[[nav.buy]]</a>
+      <a class="btn small proxy" href="#proxies-{{LANG}}">[[nav.buy]]</a>
       <div class="lang" role="group" aria-label="Language">
         <button type="button" data-lang="en">Eng</button>
         <button type="button" data-lang="ru">Рус</button>
@@ -366,9 +367,12 @@
         <div class="demo tags"><span>python</span><span>node</span><span>.fury</span><span>local API</span></div>
       </div>
     </div>
-    <div class="partner">
+    <div class="partner" id="proxies-{{LANG}}">
       <div><h3>[[p.h]]</h3><p>[[p.t]]</p></div>
-      <a class="btn proxy" href="{{PROXY_URL}}" rel="sponsored noopener">[[nav.buy]]</a>
+      <div class="shops">
+        <a class="btn proxy" href="{{PROXYS_URL}}" rel="sponsored noopener">proxys.io</a>
+        <a class="btn proxy" href="{{PROXYLINE_URL}}" rel="sponsored noopener">proxyline.net</a>
+      </div>
     </div>
   </section>
 

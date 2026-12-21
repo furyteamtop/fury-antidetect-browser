@@ -42,8 +42,9 @@ ROOT = HERE.parent
 DIST = HERE / "dist"
 
 REPO = "furyteamtop/fury-antidetect-browser"
-# The partner link the application itself opens (desktop/src/components/Partner.tsx).
-PROXY_URL = "https://proxys.io/?refid=278406"
+# The partner links the application itself opens (desktop/src/components/Partner.tsx).
+PROXYS_URL = "https://proxys.io/?refid=278406"
+PROXYLINE_URL = "https://proxyline.net/?ref=489541"
 
 
 def chromium_version() -> str:
@@ -175,7 +176,8 @@ def main() -> int:
         "PERSONAS": str(persona_count()),
         "GATE": str(gate_checks()),
         "REPO": REPO,
-        "PROXY_URL": PROXY_URL,
+        "PROXYS_URL": PROXYS_URL,
+        "PROXYLINE_URL": PROXYLINE_URL,
         "COMMIT": commit(),
         "BUILT": datetime.date.today().isoformat(),
     }
