@@ -256,16 +256,16 @@ pub async fn rekey(profile_dir: &Path, core: &Core<'_>, key: [u8; 32]) -> anyhow
     let browser = Browser::start(core, &dir, Some(key)).await?;
     let exchange = async {
         let cookies = crate::cookies::export(&browser.ws).await?;
-        let refused = put_back(&browser.ws, &cookies).await?;
-        anyhow::Ok((cookies.len(), refused))
+        let kept = put_back(&browser.ws, &cookies).await?;
+        anyhow::Ok((cookies.len(), kept))
     }
     .await;
     // Closed before the result is looked at: either way the browser has to go.
     let closed = browser.close().await;
-    let (read, refused) = exchange?;
+    let (read, kept) = exchange?;
     closed?;
 
-    finish(scratch, copy, key, before, read, refused).await.map(Some)
+    finish(scratch, copy, key, before, read, &kept).await.map(Some)
 }
 
 /// Check what came out, and hand it over with the key's fingerprint beside it.
@@ -275,8 +275,9 @@ async fn finish(
     key: [u8; 32],
     before: Census,
     read: usize,
-    refused: usize,
+    kept: &[serde_json::Value],
 ) -> anyhow::Result<Rekeyed> {
+    let refused = read - kept.len();
     let after = census(&copy).await?;
     if after.machine_bound > 0 {
         anyhow::bail!(
@@ -285,10 +286,17 @@ async fn finish(
             after.rows
         );
     }
-    let expected = (read - refused) as i64;
-    if after.rows < expected {
+    // A cookie that ran out while the jar was being moved is not a loss: the
+    // browser drops it here as it would have in the profile itself. Asked
+    // after the browser has quit, so nothing can run out unseen in between.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64());
+    let expected = living(kept, now);
+    if after.rows < expected as i64 {
         anyhow::bail!(
-            "the browser read {read} cookies and wrote back {}, so some were lost on the way",
+            "the browser read {read} cookies, {expected} of them had to be in the new jar and \
+             {} are, so some were lost on the way",
             after.rows
         );
     }
@@ -307,14 +315,13 @@ async fn finish(
 }
 
 /// Set cookies read out of one jar into the browser at `ws`, after clearing
-/// it. Returns how many it refused.
-async fn put_back(ws: &str, cookies: &[serde_json::Value]) -> anyhow::Result<usize> {
-    let prepared = crate::cookies::prepare(cookies)?;
+/// it. Returns the ones it took; each one it refused is named in the log.
+async fn put_back(ws: &str, cookies: &[serde_json::Value]) -> anyhow::Result<Vec<serde_json::Value>> {
+    let prepared = crate::cookies::prepare_own(cookies)?;
     let mut cdp = crate::cookies::Cdp::connect(ws).await?;
     // Cleared first, so that every row is written anew. Setting a cookie
     // over an identical one is allowed to be a no-op.
     cdp.call("Storage.clearCookies", serde_json::json!({})).await?;
-    let mut refused = 0usize;
     // One batch when it goes; one by one when it does not, because a batch
     // fails whole and a single cookie the browser dislikes must not cost
     // the other four hundred.
@@ -325,22 +332,33 @@ async fn put_back(ws: &str, cookies: &[serde_json::Value]) -> anyhow::Result<usi
             .is_err()
     {
         cdp.call("Storage.clearCookies", serde_json::json!({})).await?;
-        for cookie in &prepared {
-            if let Err(e) = cdp
-                .call("Storage.setCookies", serde_json::json!({ "cookies": [cookie] }))
+        let mut kept = Vec::with_capacity(prepared.len());
+        for cookie in prepared {
+            match cdp
+                .call("Storage.setCookies", serde_json::json!({ "cookies": [&cookie] }))
                 .await
             {
-                refused += 1;
-                tracing::warn!(
+                Ok(_) => kept.push(cookie),
+                Err(e) => tracing::warn!(
                     domain = cookie.get("domain").and_then(|v| v.as_str()).unwrap_or(""),
                     name = cookie.get("name").and_then(|v| v.as_str()).unwrap_or(""),
                     error = %e,
                     "a cookie did not move to the profile's key"
-                );
+                ),
             }
         }
+        return Ok(kept);
     }
-    Ok(refused)
+    Ok(prepared)
+}
+
+/// How many of these have not run out by `now` (seconds since the epoch). A
+/// session cookie has no expiry, which CDP writes as -1, and never does.
+fn living(cookies: &[serde_json::Value], now: f64) -> usize {
+    cookies
+        .iter()
+        .filter(|c| c.get("expires").and_then(|v| v.as_f64()).is_none_or(|e| e < 0.0 || e > now))
+        .count()
 }
 
 /// `rekey`, for a jar that may already be under a key of its own.
@@ -392,9 +410,9 @@ pub async fn rekey_from(
     let target = scratch.0.join("profile");
     not_new(&target)?;
     let writer = Browser::start(core, &target, Some(key)).await?;
-    let refused = put_back(&writer.ws, &cookies).await;
+    let kept = put_back(&writer.ws, &cookies).await;
     let closed = writer.close().await;
-    let refused = refused?;
+    let kept = kept?;
     closed?;
 
     let written = jar(&target)
@@ -405,7 +423,7 @@ pub async fn rekey_from(
     let placed = scratch.0.join("placed").join(&rel);
     std::fs::create_dir_all(placed.parent().expect("a jar path has a parent"))?;
     std::fs::copy(&written, &placed)?;
-    finish(scratch, placed, key, before, cookies.len(), refused).await.map(Some)
+    finish(scratch, placed, key, before, cookies.len(), &kept).await.map(Some)
 }
 
 impl Rekeyed {
@@ -572,5 +590,81 @@ mod tests {
         let got = crate::cookies::export(&browser.ws).await.unwrap();
         browser.close().await.unwrap();
         assert!(got.is_empty(), "a wrong key read {} cookies", got.len());
+    }
+
+    #[test]
+    fn a_cookie_that_ran_out_is_not_expected_in_the_new_jar() {
+        let cookies = serde_json::json!([
+            { "name": "session", "expires": -1 },
+            { "name": "no-field" },
+            { "name": "later", "expires": 200.5 },
+            { "name": "ran-out", "expires": 99.5 },
+        ]);
+        assert_eq!(living(cookies.as_array().unwrap(), 100.0), 3);
+    }
+
+    /// A jar whose count comes up short for no known reason still stops the
+    /// export; one short by a cookie that ran out does not.
+    #[tokio::test]
+    async fn a_real_loss_still_stops_the_move_and_an_expiry_does_not() {
+        for (expires, passes) in [(1.0, true), (4_102_444_800.0, false)] {
+            let scratch = Scratch::new().unwrap();
+            let copy = jar_with(&scratch.0, &[b"f10\x01"]).await;
+            let kept = [
+                serde_json::json!({ "name": "a", "expires": 4_102_444_800.0 }),
+                serde_json::json!({ "name": "b", "expires": expires }),
+            ];
+            let before = Census { rows: 2, machine_bound: 2 };
+            let got = finish(scratch, copy, [7; 32], before, 2, &kept).await;
+            assert_eq!(got.is_ok(), passes, "expires {expires}");
+        }
+    }
+
+    /// A cookie with no name, which a page makes with
+    /// `document.cookie = "value"`, used to stop a whole export: it was read
+    /// and never set back (21.12.2026, "read 894 cookies and wrote back 893").
+    #[tokio::test]
+    #[ignore = "needs a core: set FURY_TEST_CORE and FURY_TEST_PERSONA"]
+    async fn a_nameless_cookie_moves_with_the_rest() {
+        let binary = PathBuf::from(std::env::var("FURY_TEST_CORE").expect("FURY_TEST_CORE"));
+        let persona: fury_shared::persona::Persona = serde_json::from_slice(
+            &std::fs::read(std::env::var("FURY_TEST_PERSONA").expect("FURY_TEST_PERSONA")).unwrap(),
+        )
+        .unwrap();
+        let config = persona.derive_core_config(
+            1,
+            &fury_shared::persona::ProfileContext {
+                timezone: "UTC".into(),
+                languages: vec!["en-US".into(), "en".into()],
+                ui_locale: "en-US".into(),
+                geolocation: None,
+                chrome_major: crate::CHROME_MAJOR,
+                chrome_full_version: crate::CHROME_FULL_VERSION.to_string(),
+            },
+        );
+        let core = Core { binary: &binary, config: &config, ui_locale: "en-US" };
+        let key = [42u8; 32];
+        let far = 4_102_444_800.0; // 2100
+
+        let local = TempDir::new("rekey-nameless");
+        let browser = Browser::start(&core, &local, None).await.unwrap();
+        let mut cdp = crate::cookies::Cdp::connect(&browser.ws).await.unwrap();
+        // Straight to the browser: `cookies::import` skips a nameless line.
+        cdp.call("Storage.setCookies", serde_json::json!({ "cookies": [
+            { "name": "sid", "value": "v", "domain": ".example.com", "path": "/", "secure": true, "expires": far },
+            { "name": "", "value": "nameless", "domain": ".example.com", "path": "/", "secure": true, "expires": far },
+        ]}))
+        .await
+        .unwrap();
+        drop(cdp);
+        browser.close().await.unwrap();
+        let before = census(&local.join(jar(&local).unwrap())).await.unwrap();
+        println!("before: {before:?}");
+        assert_eq!(before.rows, 2);
+
+        let rekeyed = rekey(&local, &core, key).await.unwrap().expect("there was something to convert");
+        let after = census(&rekeyed.jar).await.unwrap();
+        println!("after: {after:?}, refused {}", rekeyed.refused);
+        assert_eq!((after.rows, after.machine_bound, rekeyed.refused), (2, 0, 0));
     }
 }

@@ -512,6 +512,7 @@ export const pl: Record<Key, string> = {
   "up.proxyMoved": "Jego proxy zostało wysłane razem z nim i jest teraz na liście zespołu. Każdy, komu profil udostępniono, może korzystać z tego wyjścia; to, czy może ODCZYTAĆ hasło, zależy od uprawnienia „widzieć hasła”, które jest wyłączone, dopóki go nie nadasz. Pamiętaj, że proxy musi działać na komputerze tej osoby, więc osoba techniczna może je wydobyć: ukrycie hasła jest realne, ale uczynienie go nieczytelnym nie jest możliwe.",
   "up.closeFirst": "Najpierw zamknij profil: pakiet zrobiony w trakcie zapisu przez przeglądarkę przywraca się wylogowany.",
   "nav.export": "Eksportuj projekt…",
+  "nav.exportPick": "Aby wyeksportować jeden projekt, najpierw wybierz go na liście po lewej.",
   "nav.import": "Importuj projekt…",
   "ex.passphrase": "Hasło",
   "ex.exportTitle": "Eksport projektu",

@@ -512,6 +512,7 @@ export const vi: Record<Key, string> = {
   "up.proxyMoved": "Proxy của nó đã đi theo và hiện nằm trong danh sách của nhóm. Bất kỳ ai được chia sẻ hồ sơ đều dùng được lối ra đó; còn họ có ĐỌC được mật khẩu hay không là do quyền \"xem mật khẩu\", mặc định tắt trừ khi bạn cấp. Hãy nhớ rằng nó phải hoạt động được trên máy của họ, nên một người rành kỹ thuật vẫn có thể lấy ra — việc không hiển thị là có thật, còn làm cho nó không thể đọc được thì không thể.",
   "up.closeFirst": "Hãy đóng hồ sơ trước — gói được tạo khi trình duyệt đang ghi dữ liệu sẽ khôi phục ra trạng thái chưa đăng nhập.",
   "nav.export": "Xuất dự án…",
+  "nav.exportPick": "Để xuất một dự án, trước tiên hãy chọn dự án đó trong danh sách bên trái.",
   "nav.import": "Nhập dự án…",
   "ex.passphrase": "Cụm mật khẩu",
   "ex.exportTitle": "Xuất dự án",

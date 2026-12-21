@@ -512,6 +512,7 @@ export const tr: Record<Key, string> = {
   "up.proxyMoved": "Proxy'si de onunla gitti ve şimdi ekibin listesinde. Profilin paylaşıldığı herkes bu çıkışı kullanabilir; parolayı OKUYUP okuyamayacakları, siz vermedikçe kapalı olan \"parolaları gör\" yetkisine bağlıdır. Parolanın onların makinesinde çalışması gerektiğini unutmayın, bu yüzden teknik biri onu çıkarabilir: göstermemek gerçektir, okunamaz kılmak mümkün değildir.",
   "up.closeFirst": "Önce profili kapatın: bir tarayıcı yazarken alınan bundle, geri yüklendiğinde oturumsuz olur.",
   "nav.export": "Projeyi dışa aktar…",
+  "nav.exportPick": "Tek bir projeyi dışa aktarmak için önce soldaki listeden seçin.",
   "nav.import": "Projeyi içe aktar…",
   "ex.passphrase": "Parola ifadesi",
   "ex.exportTitle": "Projeyi dışa aktar",

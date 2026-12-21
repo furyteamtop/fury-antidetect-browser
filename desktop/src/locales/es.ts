@@ -512,6 +512,7 @@ export const es: Record<Key, string> = {
   "up.proxyMoved": "Su proxy fue con él y ahora está en la lista del equipo. Cualquiera con quien se comparta el perfil puede usar esa salida; que pueda LEER la contraseña depende del permiso «ver contraseñas», que está desactivado salvo que lo concedas. Ten en cuenta que tiene que funcionar en su equipo, así que alguien con conocimientos técnicos puede extraerla: no mostrarla es real, hacerla ilegible no es posible.",
   "up.closeFirst": "Cierra primero el perfil: un bundle tomado mientras un navegador escribe se restaura con la sesión cerrada.",
   "nav.export": "Exportar proyecto…",
+  "nav.exportPick": "Para exportar un solo proyecto, selecciónelo primero en la lista de la izquierda.",
   "nav.import": "Importar proyecto…",
   "ex.passphrase": "Frase de contraseña",
   "ex.exportTitle": "Exportar proyecto",

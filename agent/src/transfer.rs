@@ -173,8 +173,13 @@ pub async fn export_all(
         let bytes = export_profiles(store, &name, profiles, &path, passphrase, with_data, &profile_dir, core_for)
             .await
             .map_err(|e| {
+                // The profiles are counted, because a file can hold none: a
+                // tester restored the one file written before a failure and
+                // got an empty project (21.12.2026).
+                let saved: usize = out.iter().map(|x: &Exported| x.profiles).sum();
                 anyhow::anyhow!(
-                    "project \"{name}\" was not exported ({e:#}). The {n} file(s) before it are in {}",
+                    "project \"{name}\" was not exported ({e:#}). This backup is incomplete: the \
+                     {n} file(s) before it, {saved} profile(s) in all, are in {}",
                     dir.display()
                 )
             })?;

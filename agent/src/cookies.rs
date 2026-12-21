@@ -230,6 +230,17 @@ pub struct Imported {
 /// `setCookies` rejects the whole batch on an unknown key, so forwarding one
 /// would turn a working export from another tool into a total failure.
 pub(crate) fn prepare(cookies: &[serde_json::Value]) -> anyhow::Result<Vec<serde_json::Value>> {
+    shape(cookies, false)
+}
+
+/// The same, for cookies the browser itself just handed over: one with no name
+/// is real there (`document.cookie = "value"` makes one), not a bad line in a
+/// hand-edited file, and it is kept.
+pub(crate) fn prepare_own(cookies: &[serde_json::Value]) -> anyhow::Result<Vec<serde_json::Value>> {
+    shape(cookies, true)
+}
+
+fn shape(cookies: &[serde_json::Value], nameless: bool) -> anyhow::Result<Vec<serde_json::Value>> {
     const KNOWN: &[&str] = &[
         "name", "value", "url", "domain", "path", "secure", "httpOnly", "sameSite", "expires",
         "priority", "sameParty", "sourceScheme", "sourcePort", "partitionKey",
@@ -245,7 +256,7 @@ pub(crate) fn prepare(cookies: &[serde_json::Value]) -> anyhow::Result<Vec<serde
         // A cookie with no name, or with neither a domain nor a url, has nowhere
         // to go. Skipped rather than refused: a hand-edited file with one bad
         // line should still import the other four hundred.
-        if name.is_empty() || (domain.is_empty() && !has_url) {
+        if (name.is_empty() && !nameless) || (domain.is_empty() && !has_url) {
             continue;
         }
 
@@ -365,6 +376,11 @@ mod tests {
         assert_eq!(out.len(), 2, "{out:?}");
         assert_eq!(out[0]["name"], "good");
         assert_eq!(out[1]["name"], "by-url");
+
+        // From the browser's own jar the nameless one is a cookie like any other.
+        let own = prepare_own(input.as_array().unwrap()).unwrap();
+        assert_eq!(own.len(), 3, "{own:?}");
+        assert_eq!(own[0]["name"], "");
     }
 
     #[tokio::test]

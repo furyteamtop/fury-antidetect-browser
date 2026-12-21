@@ -512,6 +512,7 @@ export const id: Record<Key, string> = {
   "up.proxyMoved": "Proxy-nya ikut terkirim dan kini ada di daftar tim. Siapa pun yang diberi profil ini dapat memakai jalur keluar itu; apakah mereka dapat MEMBACA kata sandinya ditentukan oleh hak \"lihat kata sandi\", yang mati kecuali Anda memberikannya. Ingat bahwa kata sandi harus berfungsi di komputer mereka, jadi orang yang paham teknis bisa mengambilnya — tidak menampilkannya itu nyata, membuatnya tidak terbaca tidak mungkin.",
   "up.closeFirst": "Tutup profil lebih dahulu — bundle yang diambil saat browser sedang menulis akan pulih dalam keadaan logout.",
   "nav.export": "Ekspor proyek…",
+  "nav.exportPick": "Untuk mengekspor satu proyek, pilih dulu proyek itu di daftar sebelah kiri.",
   "nav.import": "Impor proyek…",
   "ex.passphrase": "Frasa sandi",
   "ex.exportTitle": "Ekspor proyek",

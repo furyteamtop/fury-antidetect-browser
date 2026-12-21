@@ -512,6 +512,7 @@ export const de: Record<Key, string> = {
   "up.proxyMoved": "Sein Proxy ging mit und steht jetzt in der Liste des Teams. Jeder, mit dem das Profil geteilt ist, kann diesen Ausgang nutzen. Ob er das Passwort LESEN kann, regelt das Recht „Passwörter sehen“, das aus ist, solange Sie es nicht erteilen. Bedenken Sie, dass es auf deren Rechner funktionieren muss, daher kann es ein Technikkundiger auslesen: Nicht anzeigen ist real, unlesbar machen ist nicht möglich.",
   "up.closeFirst": "Schließen Sie zuerst das Profil: Ein Bundle, das erstellt wird, während ein Browser schreibt, wird abgemeldet wiederhergestellt.",
   "nav.export": "Projekt exportieren …",
+  "nav.exportPick": "Um ein einzelnes Projekt zu exportieren, wählen Sie es zuerst links in der Liste aus.",
   "nav.import": "Projekt importieren …",
   "ex.passphrase": "Passphrase",
   "ex.exportTitle": "Projekt exportieren",
