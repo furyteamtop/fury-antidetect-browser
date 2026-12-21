@@ -427,6 +427,20 @@ pub fn unpack(
     Ok(written)
 }
 
+/// Whether a file or directory of a profile is left out when the profile
+/// travels: a running browser's locks, caches, and what the browser downloads
+/// again by itself. `top` is whether it sits at the top of the profile. One
+/// answer for a team bundle and a project export (transfer.rs).
+pub(crate) fn stays_behind(name: &str, top: bool) -> bool {
+    SKIP.contains(&name)
+        || SKIP_CACHES.contains(&name)
+        // Spell-check dictionaries, one per language the profile checks,
+        // downloaded by the browser into the top of the profile under a
+        // versioned name (de-DE-3-0.bdic, 6.5 MB on the tester's profile). The
+        // name changes with the version, so a suffix and not a list.
+        || (top && (SKIP_COMPONENTS.contains(&name) || name.ends_with(".bdic")))
+}
+
 fn append_dir<W: Write>(
     archive: &mut tar::Builder<W>,
     root: &Path,
@@ -439,17 +453,7 @@ fn append_dir<W: Write>(
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if SKIP.iter().any(|s| *s == name) || SKIP_CACHES.iter().any(|s| *s == name) {
-            continue;
-        }
-        if dir == root && SKIP_COMPONENTS.iter().any(|s| *s == name) {
-            continue;
-        }
-        // Spell-check dictionaries, one per language the profile checks,
-        // downloaded by the browser into the top of the profile under a
-        // versioned name (de-DE-3-0.bdic, 6.5 MB on the tester's profile). The
-        // name changes with the version, so a suffix and not a list.
-        if dir == root && name.ends_with(".bdic") {
+        if stays_behind(&name, dir == root) {
             continue;
         }
         if path.is_dir() {

@@ -158,6 +158,14 @@ fn answer_within(method: &str) -> Duration {
         "profile.stop" => Duration::from_secs(360),
         // Moving a team profile here downloads its bundle, as a launch does.
         "profile.takeFromTeam" => Duration::from_secs(360),
+        // And sending one there converts its cookies first, then uploads.
+        "profile.uploadTo" => Duration::from_secs(360),
+        // Every profile's cookies through a browser of their own, then the
+        // files packed and sealed: minutes for a project of many profiles. A
+        // tester's export came back as "the agent did not answer" at thirty
+        // seconds, he restarted Fury, and that ended the export, 22.12.2026.
+        // Bounded only by a wedged agent, not by how much there is to move.
+        "projects.export" | "projects.export_all" | "projects.import" => Duration::from_secs(4 * 3600),
         _ => Duration::from_secs(30),
     }
 }
@@ -344,6 +352,14 @@ pub(crate) fn agent_binary() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_takes_minutes_is_not_given_thirty_seconds() {
+        for m in ["projects.export", "projects.export_all", "projects.import", "profile.uploadTo"] {
+            assert!(answer_within(m) >= Duration::from_secs(360), "{m}");
+        }
+        assert_eq!(answer_within("profiles.list"), Duration::from_secs(30));
+    }
 
     #[test]
     fn the_address_is_the_one_the_agent_uses() {

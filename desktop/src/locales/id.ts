@@ -521,6 +521,7 @@ export const id: Record<Key, string> = {
   "ex.importDetail": "Tempel path ke file .fury, atau ke folder hasil “Ekspor semua proyek”, lalu frasa sandinya.",
   "ex.path": "Path file",
   "ex.done": "{kb} KB diekspor ke {path}",
+  "ex.working": "Sedang diproses. Jika profilnya banyak, ini perlu beberapa menit: jangan tutup Fury dan jangan buka profil sampai selesai.",
   "ex.imported": "{n} profil diimpor ke proyek baru.",
   "ex.closeFirst": "Tutup profil yang terbuka lebih dahulu.",
   "nav.exportAll": "Ekspor semua proyek…",

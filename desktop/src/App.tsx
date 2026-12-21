@@ -290,6 +290,8 @@ export function App() {
   }, [shell?.agent_ready]);
   const [view, setView] = useState<View>("profiles");
   const [openOnly, setOpenOnly] = useState(false);
+  /** An export or import is running (see `transfer`). */
+  const transferring = useRef(false);
   /** A line of information at the top of the window, and — when it is about a
    *  launch — which profile it is about.
    *
@@ -778,6 +780,26 @@ export function App() {
 
   // Lives here rather than in Settings because it needs the active project, the
   // ask() dialog and the notice bar — all of which belong to this screen.
+  //
+  // One at a time, and said while it runs: it can take minutes, and a window
+  // that shows nothing gets the button pressed again or Fury restarted, which
+  // ends the export.
+  const transfer = async (work: () => Promise<string>) => {
+          if (transferring.current) return;
+          transferring.current = true;
+          setError(null);
+          setNotice({ text: t("ex.working"), forProfile: null });
+          try {
+            const text = await work();
+            setNotice({ text, forProfile: null });
+          } catch (e) {
+            setNotice(null);
+            setError(say(e));
+          } finally {
+            transferring.current = false;
+          }
+  };
+
   const exportProject = async () => {
           if (!active) return;
           // The whole path, not a bare name: a bare name used to land in the
@@ -800,15 +822,10 @@ export function App() {
             confirmLabel: t("nav.export"),
           });
           if (!pass) return;
-          try {
+          await transfer(async () => {
             const r = await api.exportProject(active.id, path, pass);
-            setNotice({
-              text: t("ex.done", { kb: Math.round(r.bytes / 1024), path: r.path }),
-              forProfile: null,
-            });
-          } catch (e) {
-            setError(say(e));
-          }
+            return t("ex.done", { kb: Math.round(r.bytes / 1024), path: r.path });
+          });
   };
 
   // Every project at once, for a backup before an update or a move. A folder
@@ -832,20 +849,15 @@ export function App() {
             confirmLabel: t("ex.exportAllConfirm"),
           });
           if (!pass) return;
-          try {
+          await transfer(async () => {
             const r = await api.exportAllProjects(path, pass);
-            setNotice({
-              text: t("ex.doneAll", {
+            return t("ex.doneAll", {
                 projects: r.projects,
                 profiles: r.profiles,
                 mb: Math.max(1, Math.round(r.bytes / 1048576)),
                 path: r.path,
-              }),
-              forProfile: null,
-            });
-          } catch (e) {
-            setError(say(e));
-          }
+              });
+          });
   };
 
   const importProject = async () => {
@@ -862,18 +874,13 @@ export function App() {
             confirmLabel: t("nav.import"),
           });
           if (!pass) return;
-          try {
+          await transfer(async () => {
             const r = await api.importProject(path, pass);
-            setNotice({
-              text: r.projects > 1
-                ? t("ex.importedAll", { projects: r.projects, n: r.profiles })
-                : t("ex.imported", { n: r.profiles }),
-              forProfile: null,
-            });
             await load();
-          } catch (e) {
-            setError(say(e));
-          }
+            return r.projects > 1
+                ? t("ex.importedAll", { projects: r.projects, n: r.profiles })
+                : t("ex.imported", { n: r.profiles });
+          });
   };
 
   // Read once per render rather than reached for in three places in the JSX.

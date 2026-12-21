@@ -520,6 +520,7 @@ export const zhTW: Record<Key, string> = {
   "ex.importDetail": "貼上 .fury 檔案的路徑，或「匯出全部專案」產生的資料夾路徑，然後輸入通關密語。",
   "ex.path": "檔案路徑",
   "ex.done": "已匯出 {kb} KB 至 {path}",
+  "ex.working": "處理中。環境較多時需要幾分鐘：完成之前請勿關閉 Fury，也不要開啟環境。",
   "ex.imported": "已將 {n} 個環境匯入新專案。",
   "ex.closeFirst": "請先關閉已開啟的環境。",
   "nav.exportAll": "匯出全部專案…",

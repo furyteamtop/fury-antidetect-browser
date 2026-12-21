@@ -521,6 +521,7 @@ export const it: Record<Key, string> = {
   "ex.importDetail": "Incolla il percorso di un file .fury, o di una cartella creata con «Esporta tutti i progetti», poi la passphrase.",
   "ex.path": "Percorso del file",
   "ex.done": "Esportati {kb} KB in {path}",
+  "ex.working": "In corso. Con molti profili richiede alcuni minuti: non chiudere Fury e non aprire profili finché non è terminato.",
   "ex.imported": "Importati {n} profili in un nuovo progetto.",
   "ex.closeFirst": "Chiudi prima i profili aperti.",
   "nav.exportAll": "Esporta tutti i progetti…",

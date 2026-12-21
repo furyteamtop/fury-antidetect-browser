@@ -521,6 +521,7 @@ export const pl: Record<Key, string> = {
   "ex.importDetail": "Wklej ścieżkę do pliku .fury lub do folderu z „Eksportu wszystkich projektów”, a potem hasło.",
   "ex.path": "Ścieżka pliku",
   "ex.done": "Wyeksportowano {kb} KB do {path}",
+  "ex.working": "W toku. Przy wielu profilach potrwa to kilka minut: nie zamykaj Fury i nie otwieraj profili do zakończenia.",
   "ex.imported": "Zaimportowano profile ({n}) do nowego projektu.",
   "ex.closeFirst": "Najpierw zamknij otwarte profile.",
   "nav.exportAll": "Eksportuj wszystkie projekty…",

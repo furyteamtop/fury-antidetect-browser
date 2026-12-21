@@ -521,6 +521,7 @@ export const tr: Record<Key, string> = {
   "ex.importDetail": "Bir .fury dosyasının ya da “Tüm projeleri dışa aktar” ile oluşturulan bir klasörün yolunu, ardından parola ifadesini yapıştırın.",
   "ex.path": "Dosya yolu",
   "ex.done": "{kb} KB şuraya aktarıldı: {path}",
+  "ex.working": "İşlem sürüyor. Çok sayıda profil varsa birkaç dakika sürer: bitene kadar Fury’yi kapatmayın ve profil açmayın.",
   "ex.imported": "{n} profil yeni bir projeye aktarıldı.",
   "ex.closeFirst": "Önce açık profilleri kapatın.",
   "nav.exportAll": "Tüm projeleri dışa aktar…",

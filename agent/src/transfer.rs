@@ -565,8 +565,10 @@ enum Version {
     V2,
 }
 
-/// A profile directory into the archive under `prefix`, everything as it is
-/// on disk except what `swaps` names: those are left out here and added from
+/// A profile directory into the archive under `prefix`, without the caches and
+/// the rest a team bundle leaves out too (`bundle::stays_behind`): they were
+/// most of the file and of the time. What `swaps` names is not taken from
+/// disk either: those files are left out here and added from
 /// where they were rewritten by the caller. The key marker is always left out,
 /// because the caller writes the one for the key the jar now has.
 fn append_tree<W: Write>(
@@ -577,7 +579,11 @@ fn append_tree<W: Write>(
     swaps: &[crate::bundle::Swap],
 ) -> anyhow::Result<()> {
     for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
+        let entry = entry?;
+        if crate::bundle::stays_behind(&entry.file_name().to_string_lossy(), dir == root) {
+            continue;
+        }
+        let path = entry.path();
         if path.is_dir() {
             append_tree(archive, root, &path, prefix, swaps)?;
         } else if path.is_file() {
@@ -834,6 +840,11 @@ mod tests {
         let profile_dir = move |pid: &str| dirs.join("profiles").join(pid);
         std::fs::create_dir_all(profile_dir(&id)).unwrap();
         std::fs::write(profile_dir(&id).join("Cookies"), b"warm").unwrap();
+        // A cache stays behind; what a site stored does not.
+        for d in ["Default/Cache", "Default/Local Storage", "WasmTtsEngine"] {
+            std::fs::create_dir_all(profile_dir(&id).join(d)).unwrap();
+            std::fs::write(profile_dir(&id).join(d).join("f"), b"x").unwrap();
+        }
 
         let out = dir.join("export.fury");
         export_project(&s, &project, &out, "correct horse battery", true, profile_dir.clone(), &no_core)
@@ -865,6 +876,9 @@ mod tests {
             std::fs::read(profile_dir(&r.id).join("Cookies")).unwrap(),
             b"warm"
         );
+        assert!(profile_dir(&r.id).join("Default/Local Storage/f").is_file());
+        assert!(!profile_dir(&r.id).join("Default/Cache").exists());
+        assert!(!profile_dir(&r.id).join("WasmTtsEngine").exists());
     }
 
     /// "Export all": every project, and the profiles in none, come back on a

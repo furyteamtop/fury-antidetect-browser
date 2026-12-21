@@ -521,6 +521,7 @@ export const vi: Record<Key, string> = {
   "ex.importDetail": "Dán đường dẫn tới tệp .fury, hoặc tới thư mục do “Xuất tất cả dự án” tạo ra, rồi nhập cụm mật khẩu.",
   "ex.path": "Đường dẫn tệp",
   "ex.done": "Đã xuất {kb} KB vào {path}",
+  "ex.working": "Đang xử lý. Nếu có nhiều hồ sơ, việc này mất vài phút: đừng đóng Fury và đừng mở hồ sơ cho đến khi xong.",
   "ex.imported": "Đã nhập {n} hồ sơ vào một dự án mới.",
   "ex.closeFirst": "Hãy đóng các hồ sơ đang mở trước.",
   "nav.exportAll": "Xuất tất cả dự án…",

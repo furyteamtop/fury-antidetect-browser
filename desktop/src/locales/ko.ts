@@ -521,6 +521,7 @@ export const ko: Record<Key, string> = {
   "ex.importDetail": ".fury 파일 또는 '모든 프로젝트 내보내기'로 만든 폴더의 경로를 붙여 넣은 뒤 암호문을 입력하세요.",
   "ex.path": "파일 경로",
   "ex.done": "{kb}KB를 {path}에 내보냈습니다",
+  "ex.working": "진행 중입니다. 프로필이 많으면 몇 분 걸립니다. 끝날 때까지 Fury를 종료하거나 프로필을 열지 마세요.",
   "ex.imported": "프로필 {n}개를 새 프로젝트로 가져왔습니다.",
   "ex.closeFirst": "열려 있는 프로필을 먼저 닫으세요.",
   "nav.exportAll": "모든 프로젝트 내보내기…",
