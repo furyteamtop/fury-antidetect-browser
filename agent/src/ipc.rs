@@ -285,6 +285,8 @@ pub struct Agent {
     warmer: Arc<crate::warm::Warmer>,
     /// Farming plans: warm-ups on a schedule, over days. See farm.rs.
     farms: Arc<Mutex<crate::farm::Farms>>,
+    /// How far the export or import that is running has got. See progress.rs.
+    transfer: crate::progress::Progress,
     /// A handle back to the Arc this agent lives in, for background work
     /// that outlives the IPC call that started it — a warm-up closing its
     /// browser through `stop`, so a team profile still pushes its bundle.
@@ -432,6 +434,7 @@ impl Agent {
             mirror: crate::mirror::Hub::new(),
             warmer: crate::warm::Warmer::new(),
             farms: Arc::new(Mutex::new(crate::farm::Farms::load(paths::farms_file()))),
+            transfer: Default::default(),
             exit_when_idle: std::sync::atomic::AtomicBool::new(false),
             me: std::sync::OnceLock::new(),
         });
@@ -566,13 +569,13 @@ impl Agent {
     }
 
     /// Nothing open and nothing in flight that this process has to finish:
-    /// no browser alive, no core download half done.
+    /// no browser alive, no core download half done, no export half written.
     async fn idle(&self) -> bool {
         let none_open = {
             let mut running = self.running.lock().await;
             running.iter_mut().all(|(_, e)| matches!(e.child.try_wait(), Ok(Some(_))))
         };
-        none_open && !self.core_download.lock().await.running
+        none_open && !self.core_download.lock().await.running && !self.transfer.active()
     }
 
     /// Notice browsers the operator closed from their own window.
@@ -2627,13 +2630,43 @@ impl Agent {
                     }
                 }
 
+                let _bar = self.transfer.begin()?;
                 let core_for = |p: &Profile| self.export_core(p);
                 let bytes = Box::pin(crate::transfer::export_project(
-                    &self.store, &id, &dest, &passphrase, with_data, paths::profile_dir, &core_for,
+                    &self.store, &id, &dest, &passphrase, with_data, paths::profile_dir, &core_for, &self.transfer,
                 ))
                 .await?;
                 Ok(json!({ "path": dest.display().to_string(), "bytes": bytes }))
             }
+
+            // The profiles ticked in the list, into one file.
+            "profiles.export" => {
+                let ids: Vec<String> = serde_json::from_value(params.get("ids").cloned().unwrap_or_default())
+                    .map_err(|_| anyhow::anyhow!("ids is a list of profile ids"))?;
+                let dest = crate::transfer::user_file_path(&str_param(&params, "path")?)?;
+                let passphrase = str_param(&params, "passphrase")?;
+                let with_data = params.get("with_data").and_then(|v| v.as_bool()).unwrap_or(true);
+                {
+                    let running = self.running.lock().await;
+                    if ids.iter().any(|id| running.contains_key(id)) {
+                        anyhow::bail!(
+                            "close the chosen profiles first — a browser writes its cookies on \
+                             its own schedule, and copying them while it runs produces a profile \
+                             that restores logged out"
+                        );
+                    }
+                }
+                let _bar = self.transfer.begin()?;
+                let core_for = |p: &Profile| self.export_core(p);
+                let bytes = Box::pin(crate::transfer::export_selected(
+                    &self.store, &ids, &dest, &passphrase, with_data, paths::profile_dir, &core_for, &self.transfer,
+                ))
+                .await?;
+                Ok(json!({ "path": dest.display().to_string(), "bytes": bytes }))
+            }
+
+            // How far the export or import has got; null when none runs.
+            "projects.progress" => Ok(json!({ "percent": self.transfer.percent() })),
 
             // Every project at once, one file each, into a folder: the backup
             // before an update or a move (transfer::export_all says why a
@@ -2652,9 +2685,10 @@ impl Agent {
                          restores logged out"
                     );
                 }
+                let _bar = self.transfer.begin()?;
                 let core_for = |p: &Profile| self.export_core(p);
                 let files = Box::pin(crate::transfer::export_all(
-                    &self.store, &dir, &passphrase, with_data, paths::profile_dir, &core_for,
+                    &self.store, &dir, &passphrase, with_data, paths::profile_dir, &core_for, &self.transfer,
                 ))
                 .await?;
                 Ok(json!({
@@ -2671,9 +2705,10 @@ impl Agent {
             "projects.import" => {
                 let src = crate::transfer::user_file_path(&str_param(&params, "path")?)?;
                 let passphrase = str_param(&params, "passphrase")?;
+                let _bar = self.transfer.begin()?;
                 if src.is_dir() {
                     let got = crate::transfer::import_dir(
-                        &self.store, &src, &passphrase, paths::profile_dir,
+                        &self.store, &src, &passphrase, paths::profile_dir, &self.transfer,
                     )
                     .await?;
                     return Ok(json!({
@@ -2683,7 +2718,7 @@ impl Agent {
                     }));
                 }
                 let (project_id, count) = crate::transfer::import_project(
-                    &self.store, &src, &passphrase, paths::profile_dir,
+                    &self.store, &src, &passphrase, paths::profile_dir, &self.transfer,
                 )
                 .await?;
                 Ok(json!({ "project_id": project_id, "projects": 1, "profiles": count }))

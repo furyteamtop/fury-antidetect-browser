@@ -96,6 +96,7 @@ export const ar: Record<Key, string> = {
   "bar.openSelected": "فتح {n}",
   "bar.closeSelected": "إغلاق {n}",
   "bar.deleteSelected": "حذف {n}",
+  "bar.exportSelected": "تصدير {n}…",
   "bar.selected": "تم تحديد {n}",
   "bar.clearSelection": "إلغاء التحديد",
   "bar.confirmDeleteMany": "حذف {n} ملفات شخصية؟ ستنتقل إلى سلة المهملات ولن تُمحى نهائيًا.",

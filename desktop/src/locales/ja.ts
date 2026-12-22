@@ -96,6 +96,7 @@ export const ja: Record<Key, string> = {
   "bar.openSelected": "{n} 件を開く",
   "bar.closeSelected": "{n} 件を閉じる",
   "bar.deleteSelected": "{n} 件を削除",
+  "bar.exportSelected": "{n} 件をエクスポート…",
   "bar.selected": "{n} 件を選択中",
   "bar.clearSelection": "選択解除",
   "bar.confirmDeleteMany": "プロファイル {n} 件を削除しますか？ ゴミ箱に移動するだけで、完全には消えません。",

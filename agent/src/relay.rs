@@ -1141,6 +1141,9 @@ fn proxy_tls_config() -> Arc<tokio_rustls::rustls::ClientConfig> {
             }
             let mut roots = rustls::RootCertStore::empty();
             let (added, ignored) = roots.add_parsable_certificates(found.certs);
+            // And Mozilla's: Windows holds only the roots it has needed so far
+            // (agent/Cargo.toml).
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
             tracing::debug!(added, ignored, "trusted roots for https:// proxies");
             let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
                 rustls::crypto::ring::default_provider(),

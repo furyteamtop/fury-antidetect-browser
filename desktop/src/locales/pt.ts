@@ -96,6 +96,7 @@ export const pt: Record<Key, string> = {
   "bar.openSelected": "Abrir {n}",
   "bar.closeSelected": "Fechar {n}",
   "bar.deleteSelected": "Excluir {n}",
+  "bar.exportSelected": "Exportar {n}…",
   "bar.selected": "{n} selecionados",
   "bar.clearSelection": "Limpar",
   "bar.confirmDeleteMany": "Excluir {n} perfis? Eles vão para a lixeira, não são apagados de vez.",

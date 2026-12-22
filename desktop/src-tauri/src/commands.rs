@@ -3296,6 +3296,26 @@ pub async fn export_project(
     .await?)
 }
 
+/// The profiles ticked in the list, into one file.
+#[tauri::command]
+pub async fn export_profiles(
+    ids: Vec<String>,
+    path: String,
+    passphrase: String,
+) -> R<serde_json::Value> {
+    Ok(crate::agent::call(
+        "profiles.export",
+        serde_json::json!({ "ids": ids, "path": path, "passphrase": passphrase }),
+    )
+    .await?)
+}
+
+/// How far the export or import that is running has got.
+#[tauri::command]
+pub async fn transfer_progress() -> R<serde_json::Value> {
+    Ok(crate::agent::call("projects.progress", serde_json::json!({})).await?)
+}
+
 /// Every project into a folder, one file each, under one passphrase.
 #[tauri::command]
 pub async fn export_all_projects(

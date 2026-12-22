@@ -2399,6 +2399,25 @@ button.partnerBuy svg {
 .bookmarks > * {
   max-width: 860px;
 }
+/* The same for the extensions screen: with a long list of profiles the
+   install button and everything under it were below the window (tester,
+   22.12.2026). The list scrolls on its own, so the button stays in sight. */
+.extView {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.extView > .tableWrap {
+  overflow: visible;
+}
+.extTargets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+  max-height: 34vh;
+  overflow-y: auto;
+  margin-bottom: var(--s-3);
+}
 .bmSet {
   display: flex;
   align-items: center;

@@ -96,6 +96,7 @@ export const tr: Record<Key, string> = {
   "bar.openSelected": "{n} profili aç",
   "bar.closeSelected": "{n} profili kapat",
   "bar.deleteSelected": "{n} profili sil",
+  "bar.exportSelected": "{n} profili dışa aktar…",
   "bar.selected": "{n} seçili",
   "bar.clearSelection": "Temizle",
   "bar.confirmDeleteMany": "{n} profil silinsin mi? Kalıcı olarak silinmez, çöp kutusuna gider.",

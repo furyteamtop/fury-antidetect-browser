@@ -165,7 +165,7 @@ fn answer_within(method: &str) -> Duration {
         // tester's export came back as "the agent did not answer" at thirty
         // seconds, he restarted Fury, and that ended the export, 22.12.2026.
         // Bounded only by a wedged agent, not by how much there is to move.
-        "projects.export" | "projects.export_all" | "projects.import" => Duration::from_secs(4 * 3600),
+        "projects.export" | "profiles.export" | "projects.export_all" | "projects.import" => Duration::from_secs(4 * 3600),
         _ => Duration::from_secs(30),
     }
 }
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn what_takes_minutes_is_not_given_thirty_seconds() {
-        for m in ["projects.export", "projects.export_all", "projects.import", "profile.uploadTo"] {
+        for m in ["projects.export", "profiles.export", "projects.export_all", "projects.import", "profile.uploadTo"] {
             assert!(answer_within(m) >= Duration::from_secs(360), "{m}");
         }
         assert_eq!(answer_within("profiles.list"), Duration::from_secs(30));

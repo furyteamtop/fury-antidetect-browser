@@ -95,6 +95,7 @@ export const zhTW: Record<Key, string> = {
   "bar.openSelected": "開啟 {n} 個",
   "bar.closeSelected": "關閉 {n} 個",
   "bar.deleteSelected": "刪除 {n} 個",
+  "bar.exportSelected": "匯出 {n} 個…",
   "bar.selected": "已選取 {n} 個",
   "bar.clearSelection": "清除",
   "bar.confirmDeleteMany": "要刪除 {n} 個環境嗎？它們會移到垃圾桶，不會永久刪除。",

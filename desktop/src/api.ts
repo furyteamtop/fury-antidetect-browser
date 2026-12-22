@@ -1582,6 +1582,12 @@ export const api = {
   exportProject: (id: string, path: string, passphrase: string, withData = true):
     Promise<{ path: string; bytes: number }> =>
     cmd("export_project", { id, path, passphrase, withData }),
+  /** The chosen profiles of this machine into one .fury file. */
+  exportProfiles: (ids: string[], path: string, passphrase: string):
+    Promise<{ path: string; bytes: number }> =>
+    cmd("export_profiles", { ids, path, passphrase }),
+  /** Percent of the export or import that is running; null when none is. */
+  transferProgress: (): Promise<{ percent: number | null }> => cmd("transfer_progress"),
   /** Every project into a folder, one .fury file each, one passphrase. */
   exportAllProjects: (path: string, passphrase: string, withData = true):
     Promise<{ path: string; projects: number; profiles: number; bytes: number }> =>

@@ -96,6 +96,7 @@ export const de: Record<Key, string> = {
   "bar.openSelected": "{n} öffnen",
   "bar.closeSelected": "{n} schließen",
   "bar.deleteSelected": "{n} löschen",
+  "bar.exportSelected": "{n} exportieren …",
   "bar.selected": "{n} ausgewählt",
   "bar.clearSelection": "Aufheben",
   "bar.confirmDeleteMany": "{n} Profile löschen? Sie kommen in den Papierkorb und sind nicht endgültig weg.",

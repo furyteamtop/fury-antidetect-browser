@@ -2,7 +2,7 @@
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
 import { IconButton } from "./Icon";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type CatalogueEntry, type ExtensionEverywhere, type ExtensionPackage, type KeySource, type Profile, type StoreInstallResult } from "../api";
 import { useI18n } from "../i18n";
 import { keyNote, PackageButtons, packageError, skipReason } from "./ExtensionPackage";
@@ -50,6 +50,13 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
   const [targets, setTargets] = useState<Set<string>>(() => new Set(eligible.map((p) => p.id)));
   const [picking, setPicking] = useState<Pick | null>(null);
   const [byId, setById] = useState("");
+  // The picker and what an install answered are at the top; the button that
+  // brought them may be a screen or two below.
+  const top = useRef<HTMLDivElement>(null);
+  const pickKey = picking && `${picking.mode}:${"id" in picking ? picking.id : ""}`;
+  useEffect(() => {
+    if (pickKey || note || error) top.current?.scrollTo({ top: 0 });
+  }, [pickKey, note, error]);
 
   const load = useCallback(async () => {
     try {
@@ -177,7 +184,7 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
   const pastedId = byId.match(ID_IN_TEXT)?.[0] ?? null;
 
   return (
-    <>
+    <div className="extView" ref={top}>
       <div className="toolbar">
         <button
           className="primary"
@@ -209,7 +216,7 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
           <p style={{ margin: "0 0 var(--s-2)" }}>
             {t("exv.pickTargets", { n: picking.mode === "copy" ? [...targets].filter((x) => x !== picking.from).length : targets.size })}
           </p>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--s-2) var(--s-4)", marginBottom: "var(--s-3)" }}>
+          <div className="extTargets">
             {eligible.filter((p) => picking.mode !== "copy" || p.id !== picking.from).map((p) => (
               <label key={p.id} className="row">
                 <input
@@ -423,6 +430,6 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
           </table>
         )}
       </div>
-    </>
+    </div>
   );
 }

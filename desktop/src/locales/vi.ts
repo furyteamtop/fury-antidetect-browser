@@ -96,6 +96,7 @@ export const vi: Record<Key, string> = {
   "bar.openSelected": "Mở {n}",
   "bar.closeSelected": "Đóng {n}",
   "bar.deleteSelected": "Xóa {n}",
+  "bar.exportSelected": "Xuất {n}…",
   "bar.selected": "Đã chọn {n}",
   "bar.clearSelection": "Bỏ chọn",
   "bar.confirmDeleteMany": "Xóa {n} hồ sơ? Chúng sẽ vào thùng rác, chưa mất hẳn.",

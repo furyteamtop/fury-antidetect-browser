@@ -96,6 +96,7 @@ export const ko: Record<Key, string> = {
   "bar.openSelected": "{n}개 열기",
   "bar.closeSelected": "{n}개 닫기",
   "bar.deleteSelected": "{n}개 삭제",
+  "bar.exportSelected": "{n}개 내보내기…",
   "bar.selected": "{n}개 선택됨",
   "bar.clearSelection": "선택 해제",
   "bar.confirmDeleteMany": "프로필 {n}개를 삭제하시겠습니까? 완전히 삭제되지 않고 휴지통으로 이동합니다.",

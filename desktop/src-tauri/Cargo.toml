@@ -44,12 +44,16 @@ tauri-plugin-window-state = "~2.4.1"
 # failure, reported by set_server as "nothing answered". Internal CAs are the
 # normal case for a self-hosted product, not the exception.
 #
+# Mozilla's list is added to them, not put in their place: Windows holds only
+# the roots it has needed so far (agent/Cargo.toml has the measurement).
+#
 # default-features = false also drops charset, http2 and system-proxy, so they
 # are named explicitly. system-proxy is what makes the app work behind a
 # corporate proxy configured in System Settings rather than in the environment.
 reqwest = { version = "0.12", default-features = false, features = [
     "json",
     "rustls-tls-native-roots",
+    "rustls-tls-webpki-roots",
     "charset",
     "http2",
     "system-proxy",

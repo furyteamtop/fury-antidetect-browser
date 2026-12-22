@@ -96,6 +96,7 @@ export const hi: Record<Key, string> = {
   "bar.openSelected": "{n} खोलें",
   "bar.closeSelected": "{n} बंद करें",
   "bar.deleteSelected": "{n} हटाएँ",
+  "bar.exportSelected": "{n} एक्सपोर्ट करें…",
   "bar.selected": "{n} चुने गए",
   "bar.clearSelection": "हटाएँ",
   "bar.confirmDeleteMany": "{n} प्रोफ़ाइल हटाएँ? वे ट्रैश में जाएँगे, पूरी तरह मिटेंगे नहीं।",

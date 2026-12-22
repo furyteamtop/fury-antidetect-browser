@@ -292,6 +292,8 @@ export function App() {
   const [openOnly, setOpenOnly] = useState(false);
   /** An export or import is running (see `transfer`). */
   const transferring = useRef(false);
+  /** How far it has got, 0-100; null when none runs or it has not said. */
+  const [transferPct, setTransferPct] = useState<number | null>(null);
   /** A line of information at the top of the window, and — when it is about a
    *  launch — which profile it is about.
    *
@@ -789,6 +791,20 @@ export function App() {
           transferring.current = true;
           setError(null);
           setNotice({ text: t("ex.working"), forProfile: null });
+          setTransferPct(0);
+          const poll = setInterval(() => {
+            api.transferProgress().then(
+              // Only while it runs: an answer that arrives after the end must
+              // not bring the bar back, and it never goes backwards.
+              (r) => {
+                if (transferring.current && r.percent !== null) {
+                  const now = r.percent;
+                  setTransferPct((was) => Math.max(was ?? 0, now));
+                }
+              },
+              () => {},
+            );
+          }, 700);
           try {
             const text = await work();
             setNotice({ text, forProfile: null });
@@ -797,6 +813,8 @@ export function App() {
             setError(say(e));
           } finally {
             transferring.current = false;
+            clearInterval(poll);
+            setTransferPct(null);
           }
   };
 
@@ -824,6 +842,36 @@ export function App() {
           if (!pass) return;
           await transfer(async () => {
             const r = await api.exportProject(active.id, path, pass);
+            return t("ex.done", { kb: Math.round(r.bytes / 1024), path: r.path });
+          });
+  };
+
+  // The profiles ticked in the list, into one file the ordinary import opens.
+  const exportChosen = async (list: Profile[]) => {
+          const stem = list.length === 1 ? list[0].name : `${list.length}-profiles`;
+          // Letters of any script are kept: a Cyrillic name is a name.
+          const file = `${stem.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|[-.]+$/g, "") || "profiles"}.fury`;
+          const where = await api.exportDir().catch(() => null);
+          // The button's words without its "…": this is the dialog it promised.
+          const title = t("bar.exportSelected", { n: list.length }).replace(/\s*…$/, "");
+          const path = await ask({
+            title,
+            detail: t("ex.exportDetail"),
+            placeholder: t("ex.path"),
+            initial: where?.dir ? `${where.dir}${where.sep}${file}` : file,
+            confirmLabel: title,
+          });
+          if (!path) return;
+          const pass = await ask({
+            title: t("ex.passphrase"),
+            detail: t("ex.exportDetail"),
+            placeholder: t("ex.passphrase"),
+            confirmLabel: title,
+          });
+          if (!pass) return;
+          await transfer(async () => {
+            const r = await api.exportProfiles(list.map((p) => p.id), path, pass);
+            setSelected(new Set());
             return t("ex.done", { kb: Math.round(r.bytes / 1024), path: r.path });
           });
   };
@@ -1445,10 +1493,22 @@ export function App() {
 
         {notice && (
           <div className="notice infoBar" role="status">
-            {notice.text}
-            <button className="ghost" onClick={() => setNotice(null)}>
-              {t("app.dismiss")}
-            </button>
+            {transferPct === null ? (
+              <>
+                {notice.text}
+                <button className="ghost" onClick={() => setNotice(null)}>
+                  {t("app.dismiss")}
+                </button>
+              </>
+            ) : (
+              <div style={{ flex: 1 }}>
+                <div className="row">
+                  <span style={{ flex: 1 }}>{notice.text}</span>
+                  <strong style={{ fontVariantNumeric: "tabular-nums" }}>{transferPct}%</strong>
+                </div>
+                <progress value={transferPct} max={100} style={{ width: "100%", marginTop: "var(--s-1)" }} />
+              </div>
+            )}
           </div>
         )}
 
@@ -1885,6 +1945,17 @@ export function App() {
                       {t("bar.cookiesOne")}
                     </button>
                   </>
+                )}
+                {/* Only this machine's: a team profile is handed over by the
+                    server, and a file of it would outlive any access. */}
+                {chosen.every((p) => p.origin === "local") && (
+                  <button
+                    disabled={busy || transferPct !== null || closable.length > 0}
+                    title={closable.length > 0 ? t("ex.closeFirst") : undefined}
+                    onClick={() => void exportChosen(chosen)}
+                  >
+                    {t("bar.exportSelected", { n: chosen.length })}
+                  </button>
                 )}
                 <button
                   className="danger bulkDelete"

@@ -96,6 +96,7 @@ export const uk: Record<Key, string> = {
   "bar.openSelected": "Відкрити: {n}",
   "bar.closeSelected": "Закрити: {n}",
   "bar.deleteSelected": "Видалити: {n}",
+  "bar.exportSelected": "Експорт: {n}…",
   "bar.selected": "Вибрано: {n}",
   "bar.clearSelection": "Скинути",
   "bar.confirmDeleteMany": "Видалити профілі ({n})? Вони потраплять до кошика, а не зникнуть остаточно.",

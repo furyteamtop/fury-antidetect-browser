@@ -96,6 +96,7 @@ export const it: Record<Key, string> = {
   "bar.openSelected": "Apri {n}",
   "bar.closeSelected": "Chiudi {n}",
   "bar.deleteSelected": "Elimina {n}",
+  "bar.exportSelected": "Esporta {n}…",
   "bar.selected": "{n} selezionati",
   "bar.clearSelection": "Deseleziona",
   "bar.confirmDeleteMany": "Eliminare {n} profili? Finiscono nel cestino, non spariscono.",

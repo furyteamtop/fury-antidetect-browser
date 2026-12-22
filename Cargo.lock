@@ -1496,6 +1496,7 @@ dependencies = [
  "tracing-subscriber",
  "tzf-rs",
  "uuid",
+ "webpki-roots 1.0.9",
  "zip",
 ]
 
@@ -2221,6 +2222,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower-service",
+ "webpki-roots 1.0.9",
 ]
 
 [[package]]
@@ -3993,6 +3995,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "webpki-roots 1.0.9",
 ]
 
 [[package]]

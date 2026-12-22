@@ -31,6 +31,7 @@ use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use serde::{Deserialize, Serialize};
 
+use crate::progress::{Progress, COOKIES};
 use crate::store::{Profile, Proxy, Store};
 
 /// Magic and version. Read before anything else, so a file from a later
@@ -76,6 +77,7 @@ pub async fn export_project(
     with_data: bool,
     profile_dir: impl Fn(&str) -> PathBuf,
     core_for: &CoreFor<'_>,
+    progress: &Progress,
 ) -> anyhow::Result<u64> {
     check_passphrase(passphrase)?;
     let project = store
@@ -85,7 +87,76 @@ pub async fn export_project(
         .find(|p| p.id == project_id)
         .ok_or_else(|| anyhow::anyhow!("no such project"))?;
     let profiles = store.profiles(Some(project_id)).await?;
-    export_profiles(store, &project.name, profiles, dest, passphrase, with_data, &profile_dir, core_for).await
+    if with_data {
+        expect(&profiles, &profile_dir, progress);
+    }
+    export_profiles(store, &project.name, profiles, dest, passphrase, with_data, &profile_dir, core_for, progress).await
+}
+
+/// The chosen profiles into one ordinary export file: what "export" on a
+/// selection does (asked for by a tester, 21.12.2026). It travels under the
+/// name of the project they share, or the profile's own when it is one, so
+/// the project an import makes says what is in it.
+#[allow(clippy::too_many_arguments)]
+pub async fn export_selected(
+    store: &Store,
+    ids: &[String],
+    dest: &Path,
+    passphrase: &str,
+    with_data: bool,
+    profile_dir: impl Fn(&str) -> PathBuf,
+    core_for: &CoreFor<'_>,
+    progress: &Progress,
+) -> anyhow::Result<u64> {
+    check_passphrase(passphrase)?;
+    let all = store.profiles(None).await?;
+    // Every one asked for or none: a file quietly short of a profile is found
+    // out after the original is gone.
+    let mut chosen: Vec<Profile> = Vec::new();
+    for id in ids {
+        if chosen.iter().any(|p| &p.id == id) {
+            continue;
+        }
+        let p = all.iter().find(|p| &p.id == id);
+        chosen.push(p.cloned().ok_or_else(|| anyhow::anyhow!("no such profile on this machine: {id}"))?);
+    }
+    let name = match chosen.as_slice() {
+        [] => anyhow::bail!("choose at least one profile to export"),
+        [one] => one.name.clone(),
+        [first, rest @ ..] if rest.iter().all(|p| p.project_id == first.project_id) => store
+            .projects()
+            .await?
+            .into_iter()
+            .find(|p| Some(&p.id) == first.project_id.as_ref())
+            .map_or_else(|| NO_PROJECT.to_string(), |p| p.name),
+        _ => NO_PROJECT.to_string(),
+    };
+    if with_data {
+        expect(&chosen, &profile_dir, progress);
+    }
+    export_profiles(store, &name, chosen, dest, passphrase, with_data, &profile_dir, core_for, progress).await
+}
+
+/// Tell the bar how much these profiles are.
+fn expect(profiles: &[Profile], profile_dir: &impl Fn(&str) -> PathBuf, progress: &Progress) {
+    fn size(dir: &Path, top: bool) -> u64 {
+        let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+        entries
+            .flatten()
+            .filter(|e| !crate::bundle::stays_behind(&e.file_name().to_string_lossy(), top))
+            .map(|e| match e.path() {
+                p if p.is_dir() => size(&p, false),
+                p => p.metadata().map_or(0, |m| m.len()),
+            })
+            .sum()
+    }
+    for p in profiles {
+        let dir = profile_dir(&p.id);
+        progress.expect(size(&dir, true));
+        if crate::rekey::jar(&dir).is_some() {
+            progress.expect(COOKIES);
+        }
+    }
 }
 
 fn check_passphrase(passphrase: &str) -> anyhow::Result<()> {
@@ -127,6 +198,7 @@ pub async fn export_all(
     with_data: bool,
     profile_dir: impl Fn(&str) -> PathBuf,
     core_for: &CoreFor<'_>,
+    progress: &Progress,
 ) -> anyhow::Result<Vec<Exported>> {
     check_passphrase(passphrase)?;
 
@@ -163,6 +235,12 @@ pub async fn export_all(
     std::fs::create_dir_all(dir)?;
     let _ = fury_platform::perms::owner_only_dir(dir);
 
+    if with_data {
+        for (_, profiles) in &groups {
+            expect(profiles, &profile_dir, progress);
+        }
+    }
+
     let width = groups.len().to_string().len().max(2);
     let mut out = Vec::new();
     for (n, (name, profiles)) in groups.into_iter().enumerate() {
@@ -170,7 +248,7 @@ pub async fn export_all(
         // folder lists in the order they were made.
         let path = dir.join(format!("{:0width$}-{}.fury", n + 1, file_stem(&name)));
         let count = profiles.len();
-        let bytes = export_profiles(store, &name, profiles, &path, passphrase, with_data, &profile_dir, core_for)
+        let bytes = export_profiles(store, &name, profiles, &path, passphrase, with_data, &profile_dir, core_for, progress)
             .await
             .map_err(|e| {
                 // The profiles are counted, because a file can hold none: a
@@ -223,6 +301,7 @@ async fn export_profiles(
     with_data: bool,
     profile_dir: &impl Fn(&str) -> PathBuf,
     core_for: &CoreFor<'_>,
+    progress: &Progress,
 ) -> anyhow::Result<u64> {
     let used: Vec<Proxy> = {
         let ids: Vec<String> = profiles
@@ -274,6 +353,7 @@ async fn export_profiles(
             };
             cookie_keys.insert(profile.id.clone(), crate::bundle::hex(&key));
             moved.push((profile.id.clone(), rekeyed, swaps));
+            progress.did(COOKIES);
         }
     }
 
@@ -286,10 +366,11 @@ async fn export_profiles(
         cookie_keys,
     };
 
-    // tar in memory, then gzip, then seal. Small enough to hold: without
+    // tar through gzip into memory, then seal. Small enough to hold: without
     // browser data a project is kilobytes, and with it the alternative is
     // streaming encryption, which buys nothing until profiles are gigabytes.
-    let mut archive = tar::Builder::new(Vec::new());
+    let mut archive =
+        tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default()));
     let manifest_bytes = serde_json::to_vec_pretty(&manifest)?;
     append_bytes(&mut archive, "manifest.json", &manifest_bytes)?;
 
@@ -305,7 +386,7 @@ async fn export_profiles(
                 .find(|(id, _, _)| *id == profile.id)
                 .map(|(_, _, s)| s.as_slice())
                 .unwrap_or(&[]);
-            append_tree(&mut archive, &dir, &dir, &prefix, swaps)?;
+            append_tree(&mut archive, &dir, &dir, &prefix, swaps, progress)?;
             for swap in swaps {
                 if let Some(from) = &swap.from {
                     let mut file = std::fs::File::open(from)?;
@@ -325,11 +406,7 @@ async fn export_profiles(
         }
     }
     drop(moved);
-    let tar_bytes = archive.into_inner()?;
-
-    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    gz.write_all(&tar_bytes)?;
-    let compressed = gz.finish()?;
+    let compressed = archive.into_inner()?.finish()?;
 
     let salt: [u8; SALT_LEN] = rand::random();
     let nonce_bytes: [u8; NONCE_LEN] = rand::random();
@@ -364,16 +441,20 @@ pub async fn import_dir(
     dir: &Path,
     passphrase: &str,
     profile_dir: impl Fn(&str) -> PathBuf,
+    progress: &Progress,
 ) -> anyhow::Result<Vec<(String, usize)>> {
     let files: Vec<PathBuf> = fury_files(dir)?.collect();
     if files.is_empty() {
         anyhow::bail!("{} holds no .fury files", dir.display());
     }
+    for file in &files {
+        progress.expect(file.metadata()?.len());
+    }
     let mut done: Vec<(String, usize)> = Vec::new();
     let mut names: Vec<String> = Vec::new();
     for file in &files {
         let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        match import_project(store, file, passphrase, &profile_dir).await {
+        match import_file(store, file, passphrase, &profile_dir, progress).await {
             Ok(got) => {
                 done.push(got);
                 names.push(name);
@@ -403,6 +484,21 @@ pub async fn import_project(
     src: &Path,
     passphrase: &str,
     profile_dir: impl Fn(&str) -> PathBuf,
+    progress: &Progress,
+) -> anyhow::Result<(String, usize)> {
+    progress.expect(std::fs::metadata(src)?.len());
+    import_file(store, src, passphrase, profile_dir, progress).await
+}
+
+/// One file in. Counted in the bar by its own size, half when it is unpacked
+/// and half as its profiles are written: what is inside is not known before it
+/// is open, and a folder of files has to add up.
+async fn import_file(
+    store: &Store,
+    src: &Path,
+    passphrase: &str,
+    profile_dir: impl Fn(&str) -> PathBuf,
+    progress: &Progress,
 ) -> anyhow::Result<(String, usize)> {
     let raw = std::fs::read(src)?;
     let version = match raw.get(..MAGIC.len()) {
@@ -457,6 +553,9 @@ pub async fn import_project(
         }
     }
 
+    let half = raw.len() as u64 / 2;
+    progress.did(half);
+
     let manifest = manifest.ok_or_else(|| anyhow::anyhow!("the archive has no manifest"))?;
     // Marked, because an import lands beside the project it came from as often
     // as not — and two identical names in a sidebar is a question the operator
@@ -509,7 +608,13 @@ pub async fn import_project(
         ids.insert(profile.id.clone(), new_id);
     }
 
+    let whole = data.iter().map(|(_, _, b)| b.len() as u64).sum::<u64>().max(1);
+    let (mut written, mut told) = (0u64, 0u64);
     for (old_id, inner, bytes) in data {
+        written += bytes.len() as u64;
+        let now = (half as u128 * written as u128 / whole as u128) as u64;
+        progress.did(now - told);
+        told = now;
         let Some(new_id) = ids.get(&old_id) else { continue };
         let target = profile_dir(new_id).join(&inner);
         if let Some(parent) = target.parent() {
@@ -577,6 +682,7 @@ fn append_tree<W: Write>(
     dir: &Path,
     prefix: &Path,
     swaps: &[crate::bundle::Swap],
+    progress: &Progress,
 ) -> anyhow::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
@@ -585,9 +691,10 @@ fn append_tree<W: Write>(
         }
         let path = entry.path();
         if path.is_dir() {
-            append_tree(archive, root, &path, prefix, swaps)?;
+            append_tree(archive, root, &path, prefix, swaps, progress)?;
         } else if path.is_file() {
             let rel = path.strip_prefix(root)?;
+            progress.did(entry.metadata().map_or(0, |m| m.len()));
             if rel == Path::new(crate::rekey::KEY_MARKER) || swaps.iter().any(|s| s.path == rel) {
                 continue;
             }
@@ -726,7 +833,7 @@ mod tests {
         std::fs::write(src_dir(&id).join(crate::rekey::KEY_MARKER), "stale").unwrap();
 
         let out = dir.join("x.fury");
-        export_project(&s, &project, &out, "correct horse battery", true, src_dir, &no_core)
+        export_project(&s, &project, &out, "correct horse battery", true, src_dir, &no_core, &Progress::default())
             .await
             .unwrap();
 
@@ -734,7 +841,7 @@ mod tests {
         let other = Store::open_for_tests(&other_dir.join("t.db")).await.unwrap();
         let to = other_dir.join("profiles");
         let dst = move |pid: &str| to.join(pid);
-        let (new_project, _) = import_project(&other, &out, "correct horse battery", dst.clone())
+        let (new_project, _) = import_project(&other, &out, "correct horse battery", dst.clone(), &Progress::default())
             .await
             .unwrap();
         let new_id = other.profiles(Some(&new_project)).await.unwrap()[0].id.clone();
@@ -758,14 +865,14 @@ mod tests {
         let src_dir = move |pid: &str| root.join(pid);
         jar_with(&src_dir(&id), &[b"v10\x01\x02"]).await;
         let out = dir.join("x.fury");
-        let err = export_project(&s, &project, &out, "correct horse battery", true, src_dir, &no_core)
+        let err = export_project(&s, &project, &out, "correct horse battery", true, src_dir, &no_core, &Progress::default())
             .await
             .unwrap_err();
         assert!(err.to_string().contains("no core in tests"), "{err:#}");
         assert!(!out.exists());
         // And without browser data nothing needs moving.
         let none = |_: &str| PathBuf::from("/nonexistent");
-        export_project(&s, &project, &out, "correct horse battery", false, none, &no_core)
+        export_project(&s, &project, &out, "correct horse battery", false, none, &no_core, &Progress::default())
             .await
             .unwrap();
     }
@@ -847,11 +954,11 @@ mod tests {
         }
 
         let out = dir.join("export.fury");
-        export_project(&s, &project, &out, "correct horse battery", true, profile_dir.clone(), &no_core)
+        export_project(&s, &project, &out, "correct horse battery", true, profile_dir.clone(), &no_core, &Progress::default())
             .await
             .unwrap();
 
-        let (new_project, count) = import_project(&s, &out, "correct horse battery", profile_dir.clone())
+        let (new_project, count) = import_project(&s, &out, "correct horse battery", profile_dir.clone(), &Progress::default())
             .await
             .unwrap();
         assert_eq!(count, 1);
@@ -901,7 +1008,7 @@ mod tests {
         }
 
         let out = dir.join("backup");
-        let files = export_all(&s, &out, "correct horse battery", true, profile_dir, &no_core)
+        let files = export_all(&s, &out, "correct horse battery", true, profile_dir, &no_core, &Progress::default())
             .await
             .unwrap();
         assert_eq!(files.len(), 3);
@@ -915,13 +1022,13 @@ mod tests {
         assert_eq!(files[2].project, NO_PROJECT);
 
         // A second run into the same folder would leave two copies to import.
-        let again = export_all(&s, &out, "correct horse battery", true, profile_dir, &no_core).await;
+        let again = export_all(&s, &out, "correct horse battery", true, profile_dir, &no_core, &Progress::default()).await;
         assert!(again.is_err());
 
         // Another machine.
         let (t, other) = store().await;
         let dst = other.join("dst");
-        let got = import_dir(&t, &out, "correct horse battery", |pid: &str| dst.join(pid))
+        let got = import_dir(&t, &out, "correct horse battery", |pid: &str| dst.join(pid), &Progress::default())
             .await
             .unwrap();
         assert_eq!(got.len(), 3);
@@ -937,7 +1044,7 @@ mod tests {
 
         // The wrong passphrase stops at the first file, before anything lands.
         let (u, _keep) = store().await;
-        assert!(import_dir(&u, &out, "wrong horse battery", |pid: &str| dst.join(pid)).await.is_err());
+        assert!(import_dir(&u, &out, "wrong horse battery", |pid: &str| dst.join(pid), &Progress::default()).await.is_err());
         assert!(u.profiles(None).await.unwrap().is_empty());
     }
 
@@ -971,13 +1078,13 @@ mod tests {
 
         let nowhere = |_: &str| dir.join("nope");
         let out = dir.join("x.fury");
-        export_project(&s, &project, &out, "correct horse battery", false, nowhere, &no_core)
+        export_project(&s, &project, &out, "correct horse battery", false, nowhere, &no_core, &Progress::default())
             .await
             .unwrap();
 
         let other_dir = crate::tmp::TempDir::new("y");
         let other = Store::open_for_tests(&other_dir.join("t.db")).await.unwrap();
-        let (new_project, count) = import_project(&other, &out, "correct horse battery", nowhere)
+        let (new_project, count) = import_project(&other, &out, "correct horse battery", nowhere, &Progress::default())
             .await
             .unwrap();
         assert_eq!(count, 1);
@@ -1007,10 +1114,10 @@ mod tests {
         let out = dir.join("x.fury");
         let nowhere = |_: &str| dir.join("nope");
 
-        export_project(&s, &project, &out, "the right one", false, nowhere, &no_core)
+        export_project(&s, &project, &out, "the right one", false, nowhere, &no_core, &Progress::default())
             .await
             .unwrap();
-        let err = import_project(&s, &out, "the wrong one", nowhere)
+        let err = import_project(&s, &out, "the wrong one", nowhere, &Progress::default())
             .await
             .unwrap_err();
         assert!(err.to_string().contains("passphrase"), "{err}");
@@ -1023,7 +1130,7 @@ mod tests {
         s.upsert_profile(&profile(&project, "a")).await.unwrap();
         let out = dir.join("x.fury");
         let nowhere = |_: &str| dir.join("nope");
-        export_project(&s, &project, &out, "a good passphrase", false, nowhere, &no_core)
+        export_project(&s, &project, &out, "a good passphrase", false, nowhere, &no_core, &Progress::default())
             .await
             .unwrap();
 
@@ -1034,7 +1141,7 @@ mod tests {
         raw[last] ^= 0xff;
         std::fs::write(&out, &raw).unwrap();
 
-        assert!(import_project(&s, &out, "a good passphrase", nowhere).await.is_err());
+        assert!(import_project(&s, &out, "a good passphrase", nowhere, &Progress::default()).await.is_err());
     }
 
     #[tokio::test]
@@ -1043,7 +1150,7 @@ mod tests {
         let project = s.default_project().await.unwrap();
         let out = dir.join("short.fury");
         let nowhere = |_: &str| dir.join("nope");
-        assert!(export_project(&s, &project, &out, "abc", false, nowhere, &no_core).await.is_err());
+        assert!(export_project(&s, &project, &out, "abc", false, nowhere, &no_core, &Progress::default()).await.is_err());
         assert!(!out.exists(), "a refused export still wrote a file");
     }
 
@@ -1052,7 +1159,7 @@ mod tests {
         let (s, dir) = store().await;
         let out = dir.join("notours.fury");
         std::fs::write(&out, b"PK\x03\x04 this is a zip").unwrap();
-        let err = import_project(&s, &out, "whatever", |_| dir.join("nope"))
+        let err = import_project(&s, &out, "whatever", |_| dir.join("nope"), &Progress::default())
             .await
             .unwrap_err();
         // Not "wrong passphrase" — that is the error people spend an hour on.
@@ -1084,5 +1191,58 @@ mod tests {
         let abs_s = abs.display().to_string();
         assert_eq!(resolve_in(&abs_s, None).unwrap(), abs);
         assert!(user_file_path("   ").is_err());
+    }
+
+    /// A selection: the chosen profiles and nobody else, in one file that the
+    /// ordinary import opens, named after what is in it.
+    #[tokio::test]
+    async fn chosen_profiles_travel_alone_and_the_bar_reaches_the_end() {
+        let (s, dir) = store().await;
+        let first = s.default_project().await.unwrap();
+        let second = s.create_project("Second", "").await.unwrap();
+        let a = s.upsert_profile(&profile(&first, "A")).await.unwrap();
+        let b = s.upsert_profile(&profile(&second, "B")).await.unwrap();
+        let c = s.upsert_profile(&profile(&second, "C")).await.unwrap();
+        let src = dir.join("src");
+        for id in [&a, &b, &c] {
+            std::fs::create_dir_all(src.join(id)).unwrap();
+            std::fs::write(src.join(id).join("Cookies"), vec![7u8; 5000]).unwrap();
+        }
+        let dirs = |pid: &str| src.join(pid);
+        let phrase = "correct horse battery";
+
+        for (ids, name) in [
+            (vec![b.clone()], "B"),
+            (vec![b.clone(), c.clone(), b.clone()], "Second"),
+            (vec![a.clone(), c.clone()], NO_PROJECT),
+        ] {
+            let out = dir.join("chosen.fury");
+            let bar = Progress::default();
+            let _run = bar.begin().unwrap();
+            export_selected(&s, &ids, &out, phrase, true, dirs, &no_core, &bar).await.unwrap();
+            assert_eq!(bar.percent(), Some(99));
+
+            let (t, other) = store().await;
+            let bar = Progress::default();
+            let _run = bar.begin().unwrap();
+            let (project, n) = import_project(&t, &out, phrase, |pid: &str| other.join("dst").join(pid), &bar)
+                .await
+                .unwrap();
+            assert!(bar.percent() >= Some(98), "{:?}", bar.percent());
+            let mut want = ids.clone();
+            want.dedup();
+            want.sort();
+            want.dedup();
+            assert_eq!(n, want.len());
+            let made = t.projects().await.unwrap().into_iter().find(|p| p.id == project).unwrap();
+            assert_eq!(made.name, name);
+        }
+
+        // One that is not there stops it, and so does choosing nothing.
+        for ids in [vec![a.clone(), "gone".to_string()], vec![]] {
+            let out = dir.join("none.fury");
+            assert!(export_selected(&s, &ids, &out, phrase, true, dirs, &no_core, &Progress::default()).await.is_err());
+            assert!(!out.exists());
+        }
     }
 }

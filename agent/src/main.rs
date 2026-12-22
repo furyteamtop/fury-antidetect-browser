@@ -34,6 +34,7 @@ mod mihomo_nodes;
 mod launcher;
 mod mirror;
 mod paths;
+mod progress;
 mod personas;
 mod rekey;
 mod relay;
