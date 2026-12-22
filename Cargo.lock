@@ -1509,6 +1509,7 @@ dependencies = [
  "flate2",
  "fury-platform",
  "fury-shared",
+ "hyper-util",
  "keyring",
  "rand 0.8.7",
  "reqwest 0.12.28",

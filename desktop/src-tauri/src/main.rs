@@ -19,6 +19,7 @@ mod automations;
 mod broker;
 mod commands;
 mod crypto;
+mod outbound;
 mod session;
 mod settings;
 mod update;
@@ -76,12 +77,7 @@ fn main() {
                 session.bind(url);
             }
 
-            let http = reqwest::Client::builder()
-                // Long enough for a loaded self-hosted box, short enough that a
-                // black-holed address reports itself rather than hanging the UI.
-                .timeout(Duration::from_secs(20))
-                .user_agent(concat!("fury-desktop/", env!("CARGO_PKG_VERSION")))
-                .build()?;
+            let http = outbound::Http::new()?;
 
             // Touch the credential store once, here, where a failure is
             // visible. keyring 4 marks its store "initialised" *before* it

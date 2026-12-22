@@ -32,7 +32,7 @@ use crate::crypto;
 use crate::settings::{self, Settings};
 
 pub struct AppState {
-    pub http: reqwest::Client,
+    pub http: crate::outbound::Http,
     pub settings: Mutex<Settings>,
     pub config_dir: PathBuf,
     pub session: Session,
@@ -175,12 +175,19 @@ impl AppState {
         };
         let res = self
             .http
+            .client()
             .get(format!("{base}/v1/me"))
             .bearer_auth(token)
             .timeout(std::time::Duration::from_secs(5))
             .send()
             .await;
-        let Ok(res) = res else { return false };
+        let res = match res {
+            Ok(res) => res,
+            Err(e) => {
+                self.http.failed(&e);
+                return false;
+            }
+        };
         // The same treatment `call` gives a dead session: drop it here rather
         // than let every later request rediscover it.
         if res.status() == reqwest::StatusCode::UNAUTHORIZED {
@@ -239,7 +246,7 @@ impl AppState {
             None
         };
 
-        let mut req = self.http.request(method, format!("{base}{path}"));
+        let mut req = self.http.client().request(method, format!("{base}{path}"));
         if let Some(t) = token {
             req = req.bearer_auth(t);
         }
@@ -248,6 +255,7 @@ impl AppState {
         }
 
         let res = req.send().await.map_err(|e| {
+            self.http.failed(&e);
             // Without the address: it can carry an e-mail or an invitation code.
             tracing::warn!(error = %e.without_url(), "a request to the team server failed");
             server_link(&base)
@@ -258,8 +266,13 @@ impl AppState {
         // answer. A refusal keeps its status either way.
         let text = match res.text().await {
             Ok(t) => t,
-            Err(_) if status.is_success() => return Err(server_link(&base)),
-            Err(_) => String::new(),
+            Err(e) => {
+                self.http.failed(&e);
+                if status.is_success() {
+                    return Err(server_link(&base));
+                }
+                String::new()
+            }
         };
         let parsed: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
 
@@ -606,6 +619,7 @@ pub async fn set_server(state: State<'_, AppState>, url: String) -> R<Shell> {
     // wrong password.
     let probe = state
         .http
+        .client()
         .get(format!("{normalised}/v1/me"))
         .send()
         .await
@@ -1120,6 +1134,7 @@ pub async fn invitation(state: State<'_, AppState>, url: String, code: String) -
     let sanitised: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     let resp = state
         .http
+        .client()
         .get(format!("{base}/v1/auth/enroll/{sanitised}"))
         .send()
         .await
@@ -1144,6 +1159,7 @@ pub async fn invitation_email(state: State<'_, AppState>, url: String, code: Str
     let sanitised: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     let resp = state
         .http
+        .client()
         .post(format!("{base}/v1/auth/enroll/{sanitised}/email"))
         .json(&serde_json::json!({ "lang": lang }))
         .send()
@@ -1164,6 +1180,7 @@ pub async fn invitation_email_verify(
     let sanitised: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     let resp = state
         .http
+        .client()
         .post(format!("{base}/v1/auth/enroll/{sanitised}/email/verify"))
         .json(&serde_json::json!({ "email_code": email_code }))
         .send()
@@ -1205,6 +1222,7 @@ pub async fn server_info(state: State<'_, AppState>, url: String) -> R<serde_jso
     let base = settings::normalise_server_url(&url).map_err(ApiErr::local)?;
     let resp = state
         .http
+        .client()
         .get(format!("{base}/v1/server"))
         .send()
         .await
@@ -1225,6 +1243,7 @@ pub async fn server_allows_signup(state: State<'_, AppState>, url: String) -> R<
     let base = settings::normalise_server_url(&url).map_err(ApiErr::local)?;
     let resp = state
         .http
+        .client()
         .get(format!("{base}/v1/server"))
         .send()
         .await
@@ -1260,6 +1279,7 @@ pub async fn signup(
 
     let resp = state
         .http
+        .client()
         .post(format!("{base}/v1/auth/signup"))
         .json(&serde_json::json!({
             "email": email,
@@ -1347,6 +1367,7 @@ pub async fn enrol(
 
     let resp = state
         .http
+        .client()
         .post(format!("{base}/v1/auth/enroll"))
         .json(&serde_json::json!({
             "code": code,

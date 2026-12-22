@@ -114,6 +114,7 @@ pub async fn check_update(state: tauri::State<'_, crate::commands::AppState>) ->
 
     let res = state
         .http
+        .client()
         .get(RELEASES)
         // GitHub refuses anonymous requests without one, and a version in it
         // makes a support question answerable from the server's own logs.
