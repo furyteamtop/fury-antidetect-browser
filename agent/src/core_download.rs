@@ -265,7 +265,7 @@ pub fn start(shared: Shared) {
 }
 
 async fn run(shared: &Shared) -> Result<PathBuf> {
-    let client = reqwest::Client::builder()
+    let client = crate::outbound::environment_only(reqwest::Client::builder())
         .timeout(std::time::Duration::from_secs(60 * 30))
         .build()?;
 

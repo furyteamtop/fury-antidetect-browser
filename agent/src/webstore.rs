@@ -38,7 +38,7 @@ pub async fn fetch(id: &str, proxy_url: Option<&str>) -> Result<Vec<u8>> {
     if !fury_shared::extensions::is_id(id) {
         bail!("{id:?} is not an extension id");
     }
-    let mut b = reqwest::Client::builder()
+    let mut b = crate::outbound::environment_only(reqwest::Client::builder())
         .timeout(std::time::Duration::from_secs(300))
         .user_agent(format!(
             "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{} Safari/537.36",

@@ -424,7 +424,7 @@ export function App() {
       setProfiles(rows);
       setProfilesLoaded(true);
       // It answered: the notice that it had not is over.
-      setError((cur) => (cur === t("err.agentSilent") ? null : cur));
+      setError((cur) => (cur === t("err.agentSilent") || cur === t("err.serverLink") ? null : cur));
       setProjects(list);
       setShell(current);
       // Not awaited with the rows: a failure here costs the verdicts, not

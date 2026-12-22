@@ -160,7 +160,7 @@ impl Access {
 // ---- shared HTTP ----------------------------------------------------------
 
 pub(crate) fn client() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
+    Ok(crate::outbound::environment_only(reqwest::Client::builder())
         .timeout(std::time::Duration::from_secs(60))
         .build()?)
 }

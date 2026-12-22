@@ -147,7 +147,7 @@ pub async fn profile(cloud: &str, local: &str, token: &str, summary: &Summary) -
 async fn jar(local: &str, uuid: &str) -> Result<Vec<Value>> {
     // Starting goes through the profile's proxy, and Octo's own start timeout
     // is set to two minutes below; the shared client gives up at one.
-    let c = reqwest::Client::builder().timeout(Duration::from_secs(150)).build()?;
+    let c = crate::outbound::environment_only(reqwest::Client::builder()).timeout(Duration::from_secs(150)).build()?;
     let local_err = |e: anyhow::Error| {
         if format!("{e:#}").contains("did not answer") {
             anyhow::anyhow!("the Octo Browser app is not running on this computer (its local API is {local})")

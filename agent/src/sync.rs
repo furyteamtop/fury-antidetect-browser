@@ -23,17 +23,47 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 
+use crate::ipc::Coded;
+
 /// What to say when moving a whole profile to or from the server breaks off.
 ///
 /// reqwest's own words, "error sending request for url (.../bundle)", were all
-/// a tester's log held when every upload failed, and they point nowhere. The
-/// case that produced them, 27.09.2026: the team server behind Cloudflare's
-/// proxy, where small requests pass and a transfer of a whole profile does not
-/// (100 MB and 100 s on the free plan). docs/14 has the fix.
-const TRANSFER_HINT: &str = "moving this profile's data to or from the team server broke off. \
-    Small requests reaching the server and this failing usually means something in between \
-    limits large transfers -- a proxy such as Cloudflare's (set the record to DNS only), \
-    an antivirus, or a very slow link. See docs/14-team-server.md";
+/// a tester's log held when every upload failed, and they point nowhere. Two
+/// causes have been measured, and both let small requests through, so sign-in
+/// and the list work and the profile does not:
+///
+/// - 27.09.2026, the team server behind Cloudflare's proxy (100 MB and 100 s
+///   on the free plan). docs/14 has the fix.
+/// - 22.12.2026, a provider's network that stops passing a connection to a
+///   server abroad after a few kilobytes. The sentence then blamed only
+///   Cloudflare, on a server that has none, and a VPN is what helps.
+///
+/// Coded, so the window says it in the operator's language; and one for each
+/// direction, because what a person asks next differs: "is it open?" for a
+/// download, "is my work gone?" for an upload.
+fn download_broke() -> Coded {
+    Coded {
+        code: "err.teamDownloadBroke",
+        message: "The profile did not download from the team server: the connection broke off partway. \
+            Nothing on this computer was changed. Small requests get through, so the list still works; \
+            large ones are usually cut by the network: the internet provider, an antivirus, or a proxy \
+            in front of the server, such as Cloudflare. Try a VPN for the whole computer or another \
+            internet connection."
+            .into(),
+    }
+}
+
+fn upload_broke() -> Coded {
+    Coded {
+        code: "err.teamUploadBroke",
+        message: "The profile did not upload to the team server: the connection broke off partway. \
+            Your work is kept on this computer and goes up the next time you open and close the profile; \
+            until then colleagues do not see it. Large transfers are usually cut by the network: the \
+            internet provider, an antivirus, or a proxy in front of the server, such as Cloudflare. \
+            Try a VPN for the whole computer or another internet connection."
+            .into(),
+    }
+}
 
 /// A refusal that came from Cloudflare rather than from the Fury server says so.
 fn refused_by(res: &reqwest::Response) -> &'static str {
@@ -78,8 +108,19 @@ pub struct Server {
 }
 
 impl Server {
-    fn client() -> anyhow::Result<reqwest::Client> {
-        Ok(reqwest::Client::builder()
+    /// Follows the system's proxy, as the window does (see `outbound`): read
+    /// again for every request, so a VPN switched on after the launch counts.
+    /// A server on this machine or its network is dialled directly.
+    fn client(&self) -> anyhow::Result<reqwest::Client> {
+        let mut b = reqwest::Client::builder();
+        let local = reqwest::Url::parse(&self.url)
+            .ok()
+            .and_then(|u| u.host_str().map(crate::relay::is_local_target))
+            .unwrap_or(false);
+        if local {
+            b = crate::outbound::environment_only(b);
+        }
+        Ok(b
             // Generous: a bundle is tens of megabytes and a loaded box is slow,
             // but not unbounded — a wedged server must surface, not hang a
             // launch forever.
@@ -101,13 +142,13 @@ impl Server {
     /// (01.10.2026). A server older than this ignores the header and sends the
     /// bundle, which the caller then recognises by its version.
     pub async fn fetch_bundle(&self, profile_id: &str, have: Option<i32>) -> anyhow::Result<Fetched> {
-        let mut req = Self::client()?
+        let mut req = self.client()?
             .get(format!("{}/v1/profiles/{profile_id}/bundle", self.url))
             .bearer_auth(&self.token);
         if let Some(v) = have {
             req = req.header(reqwest::header::IF_NONE_MATCH, bundle_etag(v));
         }
-        let res = req.send().await.context(TRANSFER_HINT)?;
+        let res = req.send().await.with_context(download_broke)?;
 
         if res.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(Fetched::Nothing);
@@ -126,7 +167,7 @@ impl Server {
         let version: i32 = header(&res, "x-fury-version")
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
-        let bytes = res.bytes().await.context(TRANSFER_HINT)?.to_vec();
+        let bytes = res.bytes().await.with_context(download_broke)?.to_vec();
         Ok(Fetched::Bundle { bytes, wrapped, version })
     }
 
@@ -145,7 +186,7 @@ impl Server {
         lock_token: &str,
         key_generation: Option<i32>,
     ) -> anyhow::Result<i32> {
-        let mut req = Self::client()?
+        let mut req = self.client()?
             .post(format!("{}/v1/profiles/{profile_id}/bundle", self.url))
             .bearer_auth(&self.token)
             .header("x-fury-sha256", sha256)
@@ -163,7 +204,7 @@ impl Server {
             .body(bytes.to_vec())
             .send()
             .await
-            .context(TRANSFER_HINT)?;
+            .with_context(upload_broke)?;
 
         if res.status() == reqwest::StatusCode::CONFLICT {
             // Said in full rather than as "conflict". The operator's next
@@ -197,7 +238,7 @@ impl Server {
     /// close-by-hand path did not, and the whole argument for the reaper is
     /// that those two paths should be one.
     pub async fn release_lock(&self, profile_id: &str, lock_token: &str) -> anyhow::Result<()> {
-        let res = Self::client()?
+        let res = self.client()?
             .post(format!("{}/v1/profiles/{profile_id}/unlock", self.url))
             .bearer_auth(&self.token)
             .json(&serde_json::json!({ "lock_token": lock_token }))
@@ -210,7 +251,7 @@ impl Server {
     }
 
     async fn beat(&self, profile_id: &str, lock_token: &str) -> anyhow::Result<Beat> {
-        let res = Self::client()?
+        let res = self.client()?
             .post(format!("{}/v1/profiles/{profile_id}/lock/heartbeat", self.url))
             .bearer_auth(&self.token)
             .json(&serde_json::json!({ "lock_token": lock_token }))
@@ -308,5 +349,78 @@ mod tests {
         // A token-less server would send anonymous requests and be reported to
         // the operator as an expired session.
         assert!(parsed.is_err());
+    }
+}
+
+#[cfg(test)]
+mod broken_link_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// A server that takes the request's first bytes, sends `answer`, and cuts
+    /// the connection: a transfer that starts and never finishes.
+    async fn cut_after(answer: &'static [u8]) -> Server {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf).await;
+                let _ = s.write_all(answer).await;
+            }
+        });
+        Server { url, token: "t".into() }
+    }
+
+    /// The window translates by code, so the code has to survive anyhow in
+    /// both directions, and the cause has to stay in the log's `{:#}`.
+    #[tokio::test]
+    async fn a_transfer_cut_short_names_itself() {
+        let head = b"HTTP/1.1 200 OK\r\ncontent-length: 754750\r\nx-fury-wrapped-key: k\r\nx-fury-version: 1\r\n\r\npart";
+        let down = match cut_after(head).await.fetch_bundle("p", None).await {
+            Err(e) => e,
+            Ok(_) => panic!("half a bundle is not a bundle"),
+        };
+        assert_eq!(down.downcast_ref::<Coded>().map(|c| c.code), Some("err.teamDownloadBroke"));
+        assert!(format!("{down:#}").len() > down.to_string().len(), "the log keeps the cause: {down:#}");
+
+        let up = cut_after(b"").await.push_bundle("p", &vec![0u8; 4 << 20], "k", "s", 0, "l", None).await.unwrap_err();
+        assert_eq!(up.downcast_ref::<Coded>().map(|c| c.code), Some("err.teamUploadBroke"));
+    }
+}
+
+#[cfg(test)]
+mod system_proxy_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Needs the system's proxy set to 127.0.0.1:18999, so not in the normal
+    /// run. The name does not resolve: only a proxy can answer for it.
+    #[tokio::test]
+    #[ignore]
+    async fn a_profile_moves_through_the_system_proxy() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:18999").await.unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let asked = String::from_utf8_lossy(&buf[..n]).to_string();
+                eprintln!("proxy saw: {}", asked.lines().next().unwrap_or(""));
+                let _ = s
+                    .write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                    .await;
+            }
+        });
+        let far = Server { url: "http://team.fury.invalid".into(), token: "t".into() };
+        assert!(matches!(far.fetch_bundle("p", None).await, Ok(Fetched::Nothing)));
+
+        // A server on this machine is not handed to it: nothing listens on
+        // port 9, and the proxy would have answered 404.
+        let near = Server { url: "http://127.0.0.1:9".into(), token: "t".into() };
+        assert!(near.fetch_bundle("p", None).await.is_err());
+
+        // Neither is any other client of the agent's.
+        let other = crate::outbound::environment_only(reqwest::Client::builder()).build().unwrap();
+        assert!(other.get("http://team.fury.invalid/").send().await.is_err());
     }
 }

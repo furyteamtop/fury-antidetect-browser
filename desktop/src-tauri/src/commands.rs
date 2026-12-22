@@ -126,6 +126,19 @@ impl ApiErr {
     }
 }
 
+/// No answer from the team server, or one that broke off. It used to be shown
+/// as reqwest wrote it, "error sending request for url (...)" (22.12.2026).
+fn server_link(base: &str) -> ApiErr {
+    ApiErr::coded(
+        "err.serverLink",
+        format!(
+            "The connection to the team server {base} does not work or keeps breaking off. Check the internet \
+             connection and the server address. If other sites open, the network may be limiting this server: \
+             try a VPN for the whole computer."
+        ),
+    )
+}
+
 type R<T> = Result<T, ApiErr>;
 
 // ---------------------------------------------------------------------------
@@ -235,15 +248,19 @@ impl AppState {
         }
 
         let res = req.send().await.map_err(|e| {
-            ApiErr::local(if e.is_connect() || e.is_timeout() {
-                format!("Cannot reach {base}. Check the address and your network.")
-            } else {
-                format!("Request failed: {e}")
-            })
+            // Without the address: it can carry an e-mail or an invitation code.
+            tracing::warn!(error = %e.without_url(), "a request to the team server failed");
+            server_link(&base)
         })?;
 
         let status = res.status();
-        let text = res.text().await.unwrap_or_default();
+        // An answer cut off partway is a broken connection, not an empty
+        // answer. A refusal keeps its status either way.
+        let text = match res.text().await {
+            Ok(t) => t,
+            Err(_) if status.is_success() => return Err(server_link(&base)),
+            Err(_) => String::new(),
+        };
         let parsed: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
 
         if !status.is_success() {

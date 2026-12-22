@@ -31,6 +31,7 @@ mod ipc;
 mod mcp;
 mod mihomo;
 mod mihomo_nodes;
+mod outbound;
 mod launcher;
 mod mirror;
 mod paths;
