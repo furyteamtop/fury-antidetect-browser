@@ -620,6 +620,7 @@ export const tr: Record<Key, string> = {
   "auth.unlockWhy": "Oturumunuz hâlâ geçerli ama bu makinede ekibin verilerini açan anahtar yok. Ya anahtarın açılışlar arasında saklanmamasını istediniz ya da henüz kimse size vermedi; ikinci durumda parola işe yaramaz, bir sahibin vermesi gerekir.",
   "err.notSignedIn": "Oturum açılmamış.",
   "err.agentDown": "Yerel ajan çalışmıyor, bu yüzden bu makine personaları listeleyemiyor ya da profil açamıyor. Otomatik olarak başlatılır; bu durum sürerse Fury'den çıkıp yeniden açın.",
+  "err.agentSilent": "Fury ajanı meşgul ve zamanında yanıt vermedi. Profilleriniz silinmedi: ajan yanıt verince liste geri gelir.",
   "err.cdpDenied": "ekip bu profil için hata ayıklama portu üzerinden otomasyonu kapattı ve ısıtma bunun üzerinden çalışıyor.",
   "err.proxyBothHalves": "Hem kullanıcı adını hem parolayı yazın: ikisi birlikte kaydedilir ve bu hesap, boş bırakılan yarıyı korumak için kayıtlı olanları okuyamayabilir.",
   "err.noProxy": "Bu profilin proxy'si yok, bu yüzden bu makinenin kendi adresinden çıkar. Ona bir proxy verin ya da ayarlarının (kalem simgesi) Proxy sekmesinde \"Bu profil proxy olmadan açılsın\" seçeneğini işaretleyin.",

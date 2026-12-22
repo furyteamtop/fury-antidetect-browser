@@ -30,7 +30,7 @@ type Pick =
 
 const ID_IN_TEXT = /[a-p]{32}/;
 
-export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
+export function ExtensionsView({ profiles, loaded }: { profiles: Profile[]; loaded: boolean }) {
   const { t, say, resolved } = useI18n();
   const [rows, setRows] = useState<ExtensionEverywhere[] | null>(null);
   const [catalogue, setCatalogue] = useState<CatalogueEntry[]>([]);
@@ -48,6 +48,15 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
   const eligible = profiles.filter((p) => p.origin === "local" || p.permissions.includes("edit_profile"));
   const isTeam = (id: string) => profiles.find((p) => p.id === id)?.origin === "team";
   const [targets, setTargets] = useState<Set<string>>(() => new Set(eligible.map((p) => p.id)));
+  // Opened before the list had arrived: the ticks start once it does.
+  const ticked = useRef(loaded);
+  useEffect(() => {
+    if (!loaded || ticked.current) return;
+    ticked.current = true;
+    setTargets(new Set(eligible.map((p) => p.id)));
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
   const [picking, setPicking] = useState<Pick | null>(null);
   const [byId, setById] = useState("");
   // The picker and what an install answered are at the top; the button that
@@ -175,7 +184,11 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
     }
   };
 
-  const nameOf = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
+  // The agent names the carriers itself, for when the window's list is not here.
+  const nameOf = (id: string) =>
+    profiles.find((p) => p.id === id)?.name ??
+    rows?.flatMap((x) => x.profiles).find((p) => p.id === id)?.name ??
+    id;
   const carriers = (extId: string) => rows?.find((x) => x.id === extId)?.profiles.length ?? 0;
   const targetsWithoutProxy = [...targets].filter((id) => {
     const p = profiles.find((x) => x.id === id);
@@ -280,7 +293,7 @@ export function ExtensionsView({ profiles }: { profiles: Profile[] }) {
         </div>
       )}
 
-      {eligible.length === 0 && <div className="notice">{t("exv.noTargets")}</div>}
+      {loaded && eligible.length === 0 && <div className="notice">{t("exv.noTargets")}</div>}
       {note && <div className="notice">{note}</div>}
       {error && <div className="notice warnBar">{error}</div>}
 

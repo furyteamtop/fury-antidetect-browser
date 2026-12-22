@@ -691,6 +691,7 @@ const en = {
   "auth.unlockWhy": "Your session is still valid, but this machine is not holding the key that opens the team's data. Either you asked not to keep it between launches, or nobody has handed it to you yet — in which case a password will not help and an owner has to grant it.",
   "err.notSignedIn": "Not signed in.",
   "err.agentDown": "The local agent is not running, so this machine cannot list personas or open a profile. It is started automatically — if this persists, quit and reopen Fury.",
+  "err.agentSilent": "Fury's agent is busy and did not answer in time. Your profiles are not deleted: the list comes back once it answers.",
   "err.cdpDenied": "the team has closed automation over the debugging port for this profile, and warming works through it.",
   "err.proxyBothHalves": "Type both the login and the password: they are saved together, and this account may not read the stored ones to keep the half left blank.",
   "err.noProxy":
@@ -2284,6 +2285,7 @@ const ru: Record<Key, string> = {
   "auth.unlockWhy": "Сессия жива, но на этой машине нет ключа, которым открываются данные команды. Либо вы просили не хранить его между запусками, либо вам его ещё не выдали — тогда пароль не поможет и ключ должен выдать владелец.",
   "err.notSignedIn": "Вы не вошли.",
   "err.agentDown": "Локальный агент не запущен, поэтому эта машина не может показать список машин и открыть профиль. Он поднимается сам — если не проходит, закройте и откройте Fury.",
+  "err.agentSilent": "Агент Fury занят и не ответил вовремя. Профили не удалены: список вернётся, как только агент ответит.",
   "err.cdpDenied": "команда закрыла для этого профиля автоматизацию через отладочный порт, а прогрев работает через неё.",
   "err.proxyBothHalves": "Впишите и логин, и пароль: они сохраняются вместе, а этой учётной записи нельзя читать сохранённые, чтобы оставить пустую половину как была.",
   "err.noProxy":
@@ -3831,6 +3833,7 @@ const zh: Record<Key, string> = {
   "auth.unlockWhy": "你的会话仍然有效，但本机未持有解密团队数据的密钥。要么是你选择了不在启动之间保留它，要么是还没有人将其交给你——后一种情况下输入密码也无济于事，需要所有者授予。",
   "err.notSignedIn": "未登录。",
   "err.agentDown": "本地后台服务未运行，因此本机无法列出人设或打开环境。它会自动启动——如问题持续，请退出并重新打开 Fury。",
+  "err.agentSilent": "Fury 后台服务正忙，未能及时响应。您的环境没有被删除：服务响应后列表会恢复。",
   "err.cdpDenied": "团队已关闭此环境通过调试端口的自动化，而养号预热依赖于此。",
   "err.proxyBothHalves": "请同时填写账号和密码：两者一起保存，且此账号无权读取已保存的值来保留留空的一项。",
   "err.noProxy": "此环境没有代理，将直接使用本机自己的 IP 地址上网。请为其设置代理，或在其设置（铅笔图标）的“代理”选项卡中勾选“允许此环境不使用代理打开”。",

@@ -61,6 +61,7 @@ function formatSize(bytes: number): string {
 
 export function ProfileTable({
   profiles: given,
+  loaded,
   me,
   thisMachine,
   local,
@@ -86,6 +87,8 @@ export function ProfileTable({
   showProject,
 }: {
   profiles: Profile[];
+  /** False until a list has arrived; an empty one before that is not "none". */
+  loaded: boolean;
   me: Me | null;
   thisMachine: string;
   local: boolean;
@@ -211,7 +214,7 @@ export function ProfileTable({
   });
 
   if (profiles.length === 0) {
-    return <p className="empty pad">{t("row.emptyProject")}</p>;
+    return <p className="empty pad">{t(loaded ? "row.emptyProject" : "ext.loading")}</p>;
   }
 
   // The labels a row changes between when a profile is opened, each set laid

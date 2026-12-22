@@ -620,6 +620,7 @@ export const fr: Record<Key, string> = {
   "auth.unlockWhy": "Votre session est toujours valide, mais cette machine ne détient pas la clé qui ouvre les données de l'équipe. Soit vous avez demandé à ne pas la conserver entre les lancements, soit personne ne vous l'a encore remise : dans ce cas, un mot de passe n'y changera rien et un propriétaire doit vous l'accorder.",
   "err.notSignedIn": "Non connecté.",
   "err.agentDown": "L'agent local n'est pas en cours d'exécution, cette machine ne peut donc ni lister les appareils ni ouvrir un profil. Il démarre automatiquement ; si le problème persiste, quittez Fury et rouvrez-le.",
+  "err.agentSilent": "L'agent Fury est occupé et n'a pas répondu à temps. Vos profils ne sont pas supprimés : la liste reviendra dès qu'il répondra.",
   "err.cdpDenied": "l'équipe a fermé l'automatisation via le port de débogage pour ce profil, et le préchauffage passe par là.",
   "err.proxyBothHalves": "Saisissez l'identifiant et le mot de passe : ils sont enregistrés ensemble, et ce compte n'a pas le droit de lire ceux qui sont stockés pour conserver la moitié laissée vide.",
   "err.noProxy": "Ce profil n'a pas de proxy : il sortirait donc depuis l'adresse propre de cette machine. Donnez-lui-en un, ou cochez « Autoriser ce profil à s'ouvrir sans proxy » dans l'onglet Proxy de ses paramètres (le crayon).",

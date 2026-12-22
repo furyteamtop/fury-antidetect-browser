@@ -103,6 +103,7 @@ fn main() {
                 locks: Default::default(),
                 org_key: Default::default(),
                 recovery: Default::default(),
+                last_local: Default::default(),
             });
             // Team profiles for an AI assistant; answers only while the
             // person has allowed it. See broker.rs.

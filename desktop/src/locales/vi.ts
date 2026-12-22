@@ -620,6 +620,7 @@ export const vi: Record<Key, string> = {
   "auth.unlockWhy": "Phiên của bạn vẫn còn hiệu lực, nhưng máy này không giữ khóa mở dữ liệu của nhóm. Hoặc bạn đã chọn không giữ khóa giữa các lần khởi chạy, hoặc chưa ai trao nó cho bạn — trong trường hợp đó mật khẩu không giúp được gì và chủ sở hữu phải cấp khóa.",
   "err.notSignedIn": "Chưa đăng nhập.",
   "err.agentDown": "Agent cục bộ chưa chạy nên máy này không thể liệt kê thiết bị hay mở hồ sơ. Nó thường tự khởi động — nếu tình trạng này kéo dài, hãy thoát rồi mở lại Fury.",
+  "err.agentSilent": "Agent của Fury đang bận và không trả lời kịp. Hồ sơ của bạn không bị xóa: danh sách sẽ trở lại khi agent trả lời.",
   "err.cdpDenied": "nhóm đã đóng tự động hóa qua cổng gỡ lỗi cho hồ sơ này, mà tính năng làm nóng hoạt động qua cổng đó.",
   "err.proxyBothHalves": "Hãy nhập cả tên đăng nhập lẫn mật khẩu: chúng được lưu cùng nhau, và tài khoản này không được đọc phần đã lưu để giữ lại nửa còn trống.",
   "err.noProxy": "Hồ sơ này không có proxy, nên nó sẽ đi ra từ chính địa chỉ của máy này. Hãy gán proxy cho nó, hoặc đánh dấu \"Cho phép hồ sơ này mở không cần proxy\" ở tab Proxy trong cài đặt của hồ sơ (biểu tượng cây bút).",

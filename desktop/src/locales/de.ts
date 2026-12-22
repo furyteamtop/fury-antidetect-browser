@@ -620,6 +620,7 @@ export const de: Record<Key, string> = {
   "auth.unlockWhy": "Ihre Sitzung ist weiterhin gültig, aber dieser Rechner hält nicht den Schlüssel, der die Daten des Teams öffnet. Entweder haben Sie darum gebeten, ihn nicht zwischen Starts zu behalten, oder ihn hat Ihnen noch niemand übergeben. In dem Fall hilft ein Passwort nicht, und ein Inhaber muss ihn freigeben.",
   "err.notSignedIn": "Nicht angemeldet.",
   "err.agentDown": "Der lokale Agent läuft nicht, daher kann dieser Rechner keine Geräte auflisten und kein Profil öffnen. Er startet automatisch. Besteht das Problem weiter, beenden Sie Fury und öffnen Sie es erneut.",
+  "err.agentSilent": "Der Fury-Agent ist beschäftigt und hat nicht rechtzeitig geantwortet. Ihre Profile sind nicht gelöscht: Die Liste erscheint wieder, sobald er antwortet.",
   "err.cdpDenied": "das Team hat die Automatisierung über den Debugging-Port für dieses Profil gesperrt, und das Aufwärmen läuft darüber.",
   "err.proxyBothHalves": "Geben Sie Benutzername und Passwort beide ein: Sie werden zusammen gespeichert, und dieses Konto darf die gespeicherten nicht lesen, um die leer gelassene Hälfte zu behalten.",
   "err.noProxy": "Dieses Profil hat keinen Proxy und ginge daher von der eigenen Adresse dieses Rechners aus. Weisen Sie ihm einen zu oder setzen Sie auf dem Tab Proxy in seinen Einstellungen (dem Stift) das Häkchen bei „Dieses Profil ohne Proxy öffnen lassen“.",

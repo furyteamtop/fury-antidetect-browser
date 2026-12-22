@@ -59,6 +59,10 @@ pub struct AppState {
     /// attempt through. The attempt's handle is also in settings, so a 24-hour
     /// wait survives a restart; the code never is.
     pub recovery: Mutex<Option<Recovering>>,
+
+    /// This machine's profiles as the agent last listed them, shown beside a
+    /// server's when the agent does not answer. See `profiles`.
+    pub last_local: Mutex<Vec<UiProfile>>,
 }
 
 pub struct Recovering {
@@ -91,6 +95,10 @@ impl From<crate::agent::AgentError> for ApiErr {
             crate::agent::AgentError::NotRunning => ApiErr::coded(
                 "err.agentDown",
                 "The local agent is not running. Nothing can be launched without it.",
+            ),
+            crate::agent::AgentError::Silent => ApiErr::coded(
+                "err.agentSilent",
+                "The local agent is busy and did not answer in time. Nothing is lost; the list comes back once it answers.",
             ),
             // A refusal the agent gave a name to keeps it, so the window can
             // say it in the operator's language instead of passing on an
@@ -481,7 +489,7 @@ pub async fn shell_state(state: State<'_, AppState>) -> Result<Shell, ApiErr> {
     let mut core_outdated = None;
     let mut core_stale = None;
     let (core_ready, core_problem) = if agent_ready {
-        match crate::agent::call::<serde_json::Value>("status", serde_json::json!({})).await {
+        match crate::agent::status_for_window().await {
             Ok(v) => (
                 {
                     // Carried through untouched. The shell decides what to draw
@@ -1478,7 +1486,7 @@ pub struct UiProject {
     pub profile_count: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct UiProxy {
     pub id: String,
     pub name: String,
@@ -1497,7 +1505,7 @@ pub struct UiProxy {
     pub last_timezone: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct UiProfile {
     pub id: String,
     pub project_id: Option<String>,
@@ -1837,14 +1845,20 @@ pub async fn profiles(
     // server's project and nothing else, because a local profile is in no
     // server project and putting it there would be a lie about where it lives.
     //
-    // A failure here is deliberately not fatal: an agent that is not answering
-    // should cost the local rows, not the whole list. Losing the server's
-    // profiles because the local half stumbled would be a worse trade than the
-    // one this function exists to make.
+    // A failure here is deliberately not fatal: losing the server's profiles
+    // because the local half stumbled would be a worse trade than the one this
+    // function exists to make. Nor does it cost the local rows: dropped
+    // without a word, they read as deleted. The last list stands in.
     if project_id.is_none() {
         match local_profiles().await {
-            Ok(mut mine) => rows.append(&mut mine),
-            Err(e) => tracing::warn!("local profiles unavailable, showing the server's only: {e:?}"),
+            Ok(mine) => {
+                *state.last_local.lock().unwrap() = mine.clone();
+                rows.extend(mine);
+            }
+            Err(e) => {
+                tracing::warn!("local profiles unavailable, showing the last list of them: {e:?}");
+                rows.extend(state.last_local.lock().unwrap().iter().cloned());
+            }
         }
     }
     Ok(rows)

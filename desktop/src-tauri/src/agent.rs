@@ -35,6 +35,12 @@ pub enum AgentError {
     #[error("agent connection failed: {0}")]
     Io(#[from] std::io::Error),
 
+    /// Nothing came back in the time `answer_within` allows. Its own case: it
+    /// used to be reported as a "shape this version does not understand",
+    /// which sent people looking for a version mismatch.
+    #[error("the agent did not answer in time")]
+    Silent,
+
     #[error("agent spoke a shape this version does not understand: {0}")]
     Protocol(String),
 }
@@ -166,12 +172,30 @@ fn answer_within(method: &str) -> Duration {
         // seconds, he restarted Fury, and that ended the export, 22.12.2026.
         // Bounded only by a wedged agent, not by how much there is to move.
         "projects.export" | "profiles.export" | "projects.export_all" | "projects.import" => Duration::from_secs(4 * 3600),
+        // A download through each profile's proxy (five minutes allowed for
+        // each, webstore.rs), then thousands of small files into every chosen
+        // profile, which an antivirus reads one by one. Thirty seconds ended
+        // the wait, not the install (tester, 22.12.2026).
+        "extensions.install" | "extensions.stash" | "extensions.install_many" | "extensions.install_from_store"
+        | "extensions.copy_with_state" => Duration::from_secs(4 * 3600),
         _ => Duration::from_secs(30),
     }
 }
 
 /// One request, one response.
 pub async fn call<T: DeserializeOwned>(method: &str, params: Value) -> Result<T, AgentError> {
+    call_within(answer_within(method), method, params).await
+}
+
+/// `status` for drawing the window, which must not wait on it: nothing is
+/// shown until it answers or is given up on, and an agent too busy to answer
+/// kept the splash up for a minute (tester, 22.12.2026). What it would have
+/// said arrives with a later refresh; those come every five seconds.
+pub async fn status_for_window() -> Result<Value, AgentError> {
+    call_within(Duration::from_secs(4), "status", serde_json::json!({})).await
+}
+
+async fn call_within<T: DeserializeOwned>(wait: Duration, method: &str, params: Value) -> Result<T, AgentError> {
     let endpoint = ipc_endpoint();
     let stream = match fury_platform::Stream::connect(&endpoint).await {
         Ok(s) => s,
@@ -194,11 +218,11 @@ pub async fn call<T: DeserializeOwned>(method: &str, params: Value) -> Result<T,
     // A bounded wait: a wedged agent must surface as an error the operator can
     // act on, not as a window that never finishes loading.
     tokio::time::timeout(
-        answer_within(method),
+        wait,
         BufReader::new(read).read_line(&mut line),
     )
     .await
-    .map_err(|_| AgentError::Protocol("the agent did not answer".into()))??;
+    .map_err(|_| AgentError::Silent)??;
 
     let response: Value =
         serde_json::from_str(&line).map_err(|e| AgentError::Protocol(e.to_string()))?;
@@ -313,7 +337,7 @@ async fn retire_other_version() -> bool {
     if CHECKED.load(Ordering::SeqCst) {
         return false;
     }
-    let Ok(status) = call::<Value>("status", serde_json::json!({})).await else {
+    let Ok(status) = status_for_window().await else {
         return false;
     };
     CHECKED.store(true, Ordering::SeqCst);
@@ -353,6 +377,8 @@ pub(crate) fn agent_binary() -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn what_takes_minutes_is_not_given_thirty_seconds() {
         for m in ["projects.export", "profiles.export", "projects.export_all", "projects.import", "profile.uploadTo"] {
@@ -363,6 +389,7 @@ mod tests {
 
     #[test]
     fn the_address_is_the_one_the_agent_uses() {
+        let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
         // Both sides now call the same function, so this asserts the shell has
         // not grown a second way of computing it — which is what the two
         // hand-kept copies were, and what this replaced.
@@ -370,5 +397,35 @@ mod tests {
             ipc_endpoint().to_string(),
             fury_platform::ipc::endpoint(&short_tag(&data_dir())).to_string()
         );
+    }
+
+    /// An agent that takes the connection and never answers: one busy with an
+    /// install did exactly that, and the window sat on its splash for a minute,
+    /// thirty seconds for each of the two questions a start asks (22.12.2026).
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_busy_agent_does_not_hold_the_window_on_its_splash() {
+        let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let home = std::env::temp_dir().join(format!("fury-splash-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        // SAFETY: the mutex above; the one other test that reads it takes it too.
+        unsafe { std::env::set_var("FURY_HOME", &home) };
+        let mut busy = fury_platform::Listener::bind(&ipc_endpoint()).unwrap();
+        let hold = tokio::spawn(async move {
+            let mut kept = Vec::new();
+            while let Ok(s) = busy.accept().await {
+                kept.push(s);
+            }
+        });
+        let from = std::time::Instant::now();
+        ensure_running().await.expect("it is running, only busy");
+        let status = status_for_window().await;
+        let took = from.elapsed();
+        hold.abort();
+        // SAFETY: as above.
+        unsafe { std::env::remove_var("FURY_HOME") };
+        std::fs::remove_dir_all(&home).ok();
+        assert!(matches!(status, Err(AgentError::Silent)), "{status:?}");
+        assert!(took < Duration::from_secs(12), "the splash stayed for {took:?}");
     }
 }

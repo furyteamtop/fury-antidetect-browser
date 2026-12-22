@@ -86,6 +86,9 @@ export function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [active, setActive] = useState<Project | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  // False until a list has arrived: "none yet" and "not known yet" are both an
+  // empty array, and only the first may be told to the operator as a fact.
+  const [profilesLoaded, setProfilesLoaded] = useState(false);
   // For the row verdicts (consistency.ts): which personas exist, and which
   // exit each proxy was last seen coming out of. Both are cheap lists the
   // agent already keeps; refreshed with the rows.
@@ -389,6 +392,7 @@ export function App() {
   const refreshProfiles = useCallback(async (scope?: string | null) => {
     if (!ready) {
       setProfiles([]);
+      setProfilesLoaded(false);
       return;
     }
     try {
@@ -418,6 +422,9 @@ export function App() {
         api.shell(),
       ]);
       setProfiles(rows);
+      setProfilesLoaded(true);
+      // It answered: the notice that it had not is over.
+      setError((cur) => (cur === t("err.agentSilent") ? null : cur));
       setProjects(list);
       setShell(current);
       // Not awaited with the rows: a failure here costs the verdicts, not
@@ -1090,7 +1097,7 @@ export function App() {
                     ? t("nav.sharedWithMe")
                     : (active?.name ?? t("nav.profiles"))}
           </h1>
-          {view === "profiles" && (
+          {view === "profiles" && profilesLoaded && (
             <span className="muted">{t("app.profileCount", { n: profiles.length })}</span>
           )}
           {view === "sharedWithMe" && (
@@ -2009,7 +2016,7 @@ export function App() {
             }}
           />
         )}
-        {view === "extensions" && <ExtensionsView profiles={profiles} />}
+        {view === "extensions" && <ExtensionsView profiles={profiles} loaded={profilesLoaded} />}
         {view === "bookmarks" && <BookmarksView profiles={profiles} />}
         {view === "automations" && <AutomationsView profiles={profiles} initialProfileIds={automationTargetProfiles} />}
         {view === "assistants" && <AssistantsView />}
@@ -2045,6 +2052,7 @@ export function App() {
             ) : (
               <ProfileTable
                 profiles={shared}
+                loaded
                 showProject
                 selected={new Set()}
                 onToggle={() => {}}
@@ -2065,6 +2073,7 @@ export function App() {
           <div className="tableWrap">
             <ProfileTable
               profiles={shown}
+              loaded={profilesLoaded}
               showProject={active === null}
               selected={selected}
               onToggle={toggle}

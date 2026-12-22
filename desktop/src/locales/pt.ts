@@ -620,6 +620,7 @@ export const pt: Record<Key, string> = {
   "auth.unlockWhy": "Sua sessão ainda é válida, mas este computador não tem a chave que abre os dados da equipe. Ou você pediu para não mantê-la ao reabrir o aplicativo, ou ninguém a entregou a você ainda; nesse caso, uma senha não ajuda e um proprietário precisa concedê-la.",
   "err.notSignedIn": "Você não entrou na sua conta.",
   "err.agentDown": "O agente local não está em execução, por isso este computador não consegue listar personas nem abrir um perfil. Ele inicia automaticamente; se o problema persistir, feche e abra o Fury de novo.",
+  "err.agentSilent": "O agente do Fury está ocupado e não respondeu a tempo. Os seus perfis não foram excluídos: a lista volta assim que ele responder.",
   "err.cdpDenied": "a equipe fechou a automação pela porta de depuração para este perfil, e o aquecimento depende dela.",
   "err.proxyBothHalves": "Digite tanto o login quanto a senha: eles são salvos juntos, e esta conta não tem permissão para ler os valores salvos, então não dá para manter o campo deixado em branco.",
   "err.noProxy": "Este perfil não tem proxy, então sairia pelo endereço deste computador. Defina um ou marque \"Permitir que este perfil abra sem proxy\" na aba Proxy das configurações dele (o lápis).",

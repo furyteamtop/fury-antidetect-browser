@@ -620,6 +620,7 @@ export const id: Record<Key, string> = {
   "auth.unlockWhy": "Sesi Anda masih valid, tetapi komputer ini tidak memegang kunci yang membuka data tim. Entah Anda meminta untuk tidak menyimpannya antar peluncuran, atau belum ada yang memberikannya kepada Anda — dalam hal ini kata sandi tidak membantu dan pemilik harus memberikannya.",
   "err.notSignedIn": "Belum login.",
   "err.agentDown": "Agen lokal tidak berjalan, sehingga komputer ini tidak dapat mendaftar persona atau membuka profil. Agen dimulai otomatis — jika masalah ini berlanjut, tutup dan buka kembali Fury.",
+  "err.agentSilent": "Agen Fury sedang sibuk dan tidak menjawab tepat waktu. Profil Anda tidak dihapus: daftar akan kembali setelah agen menjawab.",
   "err.cdpDenied": "tim telah menutup otomatisasi lewat port debugging untuk profil ini, dan pemanasan bekerja melaluinya.",
   "err.proxyBothHalves": "Ketik login dan kata sandi sekaligus: keduanya disimpan bersama, dan akun ini tidak boleh membaca yang tersimpan untuk mempertahankan bagian yang dikosongkan.",
   "err.noProxy": "Profil ini tidak punya proxy, sehingga akan keluar dari alamat komputer ini sendiri. Berikan proxy, atau centang \"Izinkan profil ini terbuka tanpa proxy\" di tab Proxy pada pengaturannya (ikon pensil).",

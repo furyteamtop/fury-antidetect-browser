@@ -620,6 +620,7 @@ export const pl: Record<Key, string> = {
   "auth.unlockWhy": "Twoja sesja jest nadal ważna, ale ten komputer nie ma klucza otwierającego dane zespołu. Albo wybrano, by nie przechowywać go między uruchomieniami, albo nikt Ci go jeszcze nie przekazał; w tym drugim przypadku hasło nie pomoże i klucz musi przyznać właściciel.",
   "err.notSignedIn": "Nie zalogowano.",
   "err.agentDown": "Lokalny agent nie działa, więc ten komputer nie może wyświetlić person ani otworzyć profilu. Uruchamia się automatycznie. Jeśli problem nie znika, zamknij Fury i otwórz ponownie.",
+  "err.agentSilent": "Agent Fury jest zajęty i nie odpowiedział na czas. Profile nie zostały usunięte: lista wróci, gdy agent odpowie.",
   "err.cdpDenied": "zespół zamknął automatyzację przez port debugowania dla tego profilu, a rozgrzewanie działa właśnie przez niego.",
   "err.proxyBothHalves": "Wpisz zarówno login, jak i hasło: są zapisywane razem, a to konto nie może odczytać zapisanych, żeby zachować pustą połowę.",
   "err.noProxy": "Ten profil nie ma proxy, więc wychodziłby z własnego adresu tego komputera. Przypisz mu proxy albo zaznacz „Pozwól otwierać ten profil bez proxy” na karcie Proxy w jego ustawieniach (ołówek).",
