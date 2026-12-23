@@ -171,6 +171,8 @@ const SKIP: &[&str] = &[
     "SingletonCookie",
     "lockfile",
     "DevToolsActivePort",
+    // Cookies under a key that is gone: no use on another machine either.
+    crate::rekey::LOCKED,
 ];
 
 /// What Chromium's component updater downloads into the top of a profile.

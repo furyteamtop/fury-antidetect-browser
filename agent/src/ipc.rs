@@ -1599,6 +1599,38 @@ impl Agent {
                 Ok(json!({ "available": available, "unreadable": self.store.unreadable_proxies().await? }))
             }
 
+            // Profiles whose cookies are under a key this computer lost: put
+            // those cookies aside and let the profiles open signed out. `ids`
+            // narrows it; without it, every such profile here. Only ever asked
+            // for by the person or their script, never done by a launch: a
+            // .fury file of the profile, imported again, still has the cookies.
+            "profiles.lostCookies" => {
+                Ok(json!({ "profiles": self.store.lost_cookie_keys().await?.into_iter().map(|(id, _)| id).collect::<Vec<_>>() }))
+            }
+            "profiles.forgetCookies" => {
+                let only: Option<Vec<String>> = params.get("ids").filter(|v| !v.is_null()).cloned().map(serde_json::from_value).transpose()?;
+                let (mut done, mut failed) = (Vec::new(), Vec::new());
+                for (id, sealed) in self.store.lost_cookie_keys().await? {
+                    if only.as_ref().is_some_and(|o| !o.contains(&id)) {
+                        continue;
+                    }
+                    let dir = paths::profile_dir(&id);
+                    let moved = if dir.is_dir() { crate::rekey::set_aside_locked(&dir, &sealed).map(Some) } else { Ok(None) };
+                    match moved {
+                        Ok(aside) => {
+                            self.store.clear_local_cookie_key(&id).await?;
+                            tracing::warn!(profile = %id, kept = ?aside, "cookies under a lost key put aside; the profile opens signed out");
+                            done.push(id);
+                        }
+                        Err(e) => {
+                            tracing::warn!(profile = %id, error = %e, "could not put the locked cookies aside");
+                            failed.push(json!({ "id": id, "reason": e.to_string() }));
+                        }
+                    }
+                }
+                Ok(json!({ "forgotten": done, "failed": failed }))
+            }
+
             "proxies.upsert" => {
                 let proxy: Proxy = serde_json::from_value(params)?;
                 Ok(json!({ "id": self.store.upsert_proxy(&proxy).await? }))
@@ -1626,6 +1658,7 @@ impl Agent {
 
                 let mut saved = Vec::new();
                 let mut rejected = Vec::new();
+                let mut repaired = std::collections::HashMap::new();
                 for (line_no, parsed) in fury_shared::proxy_list::parse_block(&text) {
                     match parsed {
                         Ok(p) => {
@@ -1652,7 +1685,22 @@ impl Agent {
                                 rotate_url: None,
                                 checker_url: None,
                             };
-                            match self.store.upsert_proxy(&proxy).await {
+                            // A saved one that lost its password first, then a new one.
+                            // A list with the same line twice repaired both rows on
+                            // the first one; the second must not add a third.
+                            let line = (proxy.kind.clone(), proxy.name.clone(), proxy.username.clone(), proxy.password.clone());
+                            let kept = match repaired.get(&line) {
+                                Some(id) => Ok(String::clone(id)),
+                                None => match self.store.refill_locked_proxy(&proxy).await {
+                                    Ok(Some(id)) => {
+                                        repaired.insert(line, id.clone());
+                                        Ok(id)
+                                    }
+                                    Ok(None) => self.store.upsert_proxy(&proxy).await,
+                                    Err(e) => Err(e),
+                                },
+                            };
+                            match kept {
                                 Ok(id) => saved.push(json!({
                                     "id": id,
                                     "line": line_no,
@@ -1741,6 +1789,7 @@ impl Agent {
                     None
                 };
                 if let Some(proxy) = &stored {
+                    self.password_opens(&proxy.id).await?;
                     url = proxy.url();
                 }
                 let upstream = crate::parse_upstream(&url)?;
@@ -3292,6 +3341,22 @@ impl Agent {
         })
     }
 
+    /// Refuse to use a saved proxy whose password does not open. Without it the
+    /// browser came up, the proxy answered 407 and every page failed: "the
+    /// internet does not work in the profiles" (23.12.2026).
+    async fn password_opens(&self, proxy_id: &str) -> anyhow::Result<()> {
+        if self.store.proxy_password_locked(proxy_id).await? {
+            return Err(Coded {
+                code: "err.proxyLocked",
+                message: "the saved password of this proxy cannot be read on this computer, so it was not used. \
+                          The Proxies section says why; pasting the proxy again with its password repairs it"
+                    .into(),
+            }
+            .into());
+        }
+        Ok(())
+    }
+
     async fn launch(
         &self,
         profile_id: &str,
@@ -3409,6 +3474,10 @@ impl Agent {
                     .into(),
             }
             .into());
+        }
+
+        if let (false, Some(p)) = (from_server, proxy) {
+            self.password_opens(&p.id).await?;
         }
 
         let core = self.core().ok_or_else(|| {

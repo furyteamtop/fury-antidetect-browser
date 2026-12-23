@@ -2967,6 +2967,14 @@ pub async fn vault_status(retry: bool) -> R<serde_json::Value> {
     Ok(crate::agent::call(method, serde_json::json!({})).await?)
 }
 
+/// Local profiles whose cookies are under a key this computer lost, and putting
+/// those cookies aside so the profiles open again.
+#[tauri::command]
+pub async fn lost_cookies(forget: bool) -> R<serde_json::Value> {
+    let method = if forget { "profiles.forgetCookies" } else { "profiles.lostCookies" };
+    Ok(crate::agent::call(method, serde_json::json!({})).await?)
+}
+
 /// Save a proxy.
 ///
 /// In team mode the credentials are sealed here, before anything leaves this

@@ -359,6 +359,8 @@ async fn handle(
         ("GET", "/v1/trash") => Some(("profiles.trash", params)),
         ("POST", "/v1/profiles/purge") => Some(("api.purge", params)),
         ("POST", "/v1/profiles/extensions") => Some(("api.extensions", params)),
+        // Out of `err.cookieKeyLost`, by the script's own decision.
+        ("POST", "/v1/profiles/forget-cookies") => Some(("api.forgetCookies", params)),
         ("GET", "/v1/templates") => Some(("templates.list", params)),
         _ => None,
     };
@@ -378,7 +380,11 @@ async fn handle(
             respond(
                 &mut stream,
                 400,
-                &serde_json::json!({ "error": "failed", "message": e.to_string() }),
+                &serde_json::json!({
+                    "error": "failed",
+                    "message": e.to_string(),
+                    "code": e.downcast_ref::<crate::ipc::Coded>().map(|c| c.code),
+                }),
             )
             .await
         }
@@ -436,6 +442,19 @@ async fn call(
             }
             Box::pin(agent.dispatch_public("profiles.purge", serde_json::json!({ "id": id }))).await?;
             return Ok(serde_json::json!({ "purged": id }));
+        }
+        "api.forgetCookies" => {
+            let mut ids: Vec<String> = match params.get("ids") {
+                Some(v) if !v.is_null() => serde_json::from_value(v.clone())?,
+                _ => Vec::new(),
+            };
+            ids.extend(text_of(&params, "id").map(str::to_string));
+            let all = params.get("all").and_then(serde_json::Value::as_bool) == Some(true);
+            if ids.is_empty() && !all {
+                anyhow::bail!("say which: \"id\", \"ids\", or \"all\": true for every profile whose cookie key is lost");
+            }
+            let ask = if all { serde_json::json!({}) } else { serde_json::json!({ "ids": ids }) };
+            return Box::pin(agent.dispatch_public("profiles.forgetCookies", ask)).await;
         }
         "api.extensions" => return Box::pin(extensions(agent, &params)).await,
         "profiles.list" => {

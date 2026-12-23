@@ -62,6 +62,44 @@ pub fn jar(profile_dir: &Path) -> Option<PathBuf> {
         .find(|rel| profile_dir.join(rel).is_file())
 }
 
+/// Where cookies nothing here can read are kept, inside the profile, so that
+/// deleting the profile deletes them too. Not packed into bundles (bundle.rs).
+pub const LOCKED: &str = "Fury Locked Cookies";
+
+/// Put aside what the browser would delete: the jar under a key that is gone,
+/// and a copy of the saved passwords under the same one. `sealed` is the key as
+/// the database held it, kept beside them: if the vault key ever comes back,
+/// the three together are the cookies again.
+///
+/// Moved, never deleted, and the jar last: a failure before it leaves the
+/// profile as it was.
+pub fn set_aside_locked(profile_dir: &Path, sealed: &str) -> std::io::Result<PathBuf> {
+    let aside = profile_dir.join(LOCKED).join(uuid::Uuid::now_v7().to_string());
+    std::fs::create_dir_all(&aside)?;
+    std::fs::write(aside.join("key.txt"), sealed)?;
+    let logins = profile_dir.join("Default/Login Data");
+    if logins.is_file() {
+        std::fs::copy(&logins, aside.join("Login Data"))?;
+    }
+    for rel in JARS {
+        let from = profile_dir.join(rel);
+        if !from.is_file() {
+            continue;
+        }
+        let name = rel.replace('/', "-");
+        let journal = profile_dir.join(format!("{rel}-journal"));
+        if journal.is_file() {
+            std::fs::rename(&journal, aside.join(format!("{name}-journal")))?;
+        }
+        std::fs::rename(&from, aside.join(&name))?;
+    }
+    let marker = profile_dir.join(KEY_MARKER);
+    if marker.is_file() {
+        std::fs::rename(&marker, aside.join(KEY_MARKER))?;
+    }
+    Ok(aside)
+}
+
 /// How many cookies a jar holds, and how many of them only this machine can
 /// read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

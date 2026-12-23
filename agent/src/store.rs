@@ -798,10 +798,28 @@ impl Store {
             return Ok(None);
         };
         if !self.vault.opens(&stored) {
-            anyhow::bail!(
-                "this profile's cookie key is sealed in the credential store, which did not \
-                 open. Opening the profile without it would make the browser delete its cookies"
-            );
+            // Two different answers. A store that refuses may open in a minute;
+            // a key sealed by one that is gone never will, and for that one
+            // there is a way on (`profiles.forgetCookies`).
+            return Err(if self.vault.available() {
+                crate::ipc::Coded {
+                    code: "err.cookieKeyLost",
+                    message: "the key this profile's cookies were saved under is no longer on this computer \
+                              (this happens when the Windows password is reset). The browser would delete those \
+                              cookies, so the profile was not opened. Import the profile again from its .fury \
+                              file, or put the old cookies aside and open it signed out: the Open button in \
+                              Fury asks, and the Local API has POST /v1/profiles/forget-cookies"
+                        .into(),
+                }
+            } else {
+                crate::ipc::Coded {
+                    code: "err.cookieKeyLocked",
+                    message: "this profile's cookie key is sealed in the credential store, which did not \
+                              open. Opening the profile without it would make the browser delete its cookies"
+                        .into(),
+                }
+            }
+            .into());
         }
         crate::bundle::unhex(&self.vault.open_value(&stored))
             .map(Some)
@@ -811,6 +829,32 @@ impl Store {
     pub async fn set_local_cookie_key(&self, id: &str, key: &[u8; 32]) -> anyhow::Result<()> {
         sqlx::query("UPDATE profiles SET cookie_key = ? WHERE id = ?")
             .bind(self.vault.seal(&crate::bundle::hex(key)))
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Profiles whose cookie key was sealed by a vault key that is gone, with
+    /// the sealed value. Empty while the vault itself does not answer: nothing
+    /// is known to be lost then. The Trash counts, since a restored profile
+    /// would be just as stuck.
+    pub async fn lost_cookie_keys(&self) -> anyhow::Result<Vec<(String, String)>> {
+        if !self.vault.available() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, cookie_key FROM profiles WHERE cookie_key IS NOT NULL AND cookie_key != ''",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().filter(|(_, v)| !self.vault.opens(v)).collect())
+    }
+
+    /// Back to this machine's own key, once the cookies under the lost one have
+    /// been put aside.
+    pub async fn clear_local_cookie_key(&self, id: &str) -> anyhow::Result<()> {
+        sqlx::query("UPDATE profiles SET cookie_key = NULL WHERE id = ?")
             .bind(id)
             .execute(&self.pool)
             .await?;
@@ -848,6 +892,50 @@ impl Store {
             .filter(|(_, pw, rot)| [pw, rot].into_iter().flatten().any(|v| !self.vault.opens(v)))
             .map(|(name, _, _)| name)
             .collect())
+    }
+
+    /// Whether this saved proxy has a password that cannot be read now. A
+    /// launch then would go out without it.
+    pub async fn proxy_password_locked(&self, id: &str) -> anyhow::Result<bool> {
+        let stored: Option<Option<String>> = sqlx::query_scalar("SELECT password FROM proxies WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(stored.flatten().is_some_and(|v| !self.vault.opens(&v)))
+    }
+
+    /// Give a pasted password to the saved proxies that lost theirs.
+    ///
+    /// The same address and login with a password that does not open: the
+    /// profiles behind it keep their proxy, where a second row would leave them
+    /// on the broken one. Answers with one of the rows, or `None` when there is
+    /// nothing to repair and the proxy is a new one.
+    pub async fn refill_locked_proxy(&self, p: &Proxy) -> anyhow::Result<Option<String>> {
+        let Some(password) = p.password.as_deref().filter(|v| !v.is_empty()) else {
+            return Ok(None);
+        };
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, password FROM proxies
+             WHERE deleted_at IS NULL AND password IS NOT NULL
+               AND kind = ? AND host = ? AND port = ? AND COALESCE(username, '') = ?
+             ORDER BY id",
+        )
+        .bind(&p.kind)
+        .bind(&p.host)
+        .bind(p.port as i64)
+        .bind(p.username.as_deref().unwrap_or(""))
+        .fetch_all(&self.pool)
+        .await?;
+        let mut first = None;
+        for (id, _) in rows.into_iter().filter(|(_, old)| !self.vault.opens(old)) {
+            sqlx::query("UPDATE proxies SET password = ? WHERE id = ?")
+                .bind(self.vault.seal(password))
+                .bind(&id)
+                .execute(&self.pool)
+                .await?;
+            first.get_or_insert(id);
+        }
+        Ok(first)
     }
 
     pub async fn delete_proxy(&self, id: &str) -> anyhow::Result<()> {
@@ -1862,6 +1950,47 @@ mod tests {
         assert_eq!(auth.url(), "socks5://bob:s3cr3t@h:1080");
     }
 
+    /// A Windows password reset takes the vault key with it, and an imported
+    /// profile's cookie key was sealed by it (23.12.2026): refused for ever,
+    /// with no way on. Lost is told from locked, and lost has a way on that
+    /// deletes nothing.
+    #[tokio::test]
+    async fn a_lost_cookie_key_is_told_from_a_locked_one_and_can_be_put_aside() {
+        let s = store().await;
+        let project = s.default_project().await.unwrap();
+        let id = s.upsert_profile(&blank(&project, "imported")).await.unwrap();
+        s.upsert_profile(&blank(&project, "made here")).await.unwrap();
+        s.set_local_cookie_key(&id, &[3u8; 32]).await.unwrap();
+        let code = |e: anyhow::Error| e.downcast_ref::<crate::ipc::Coded>().map(|c| c.code);
+        let with = |v| Store { pool: s.pool.clone(), vault: std::sync::Arc::new(v) };
+
+        assert!(s.lost_cookie_keys().await.unwrap().is_empty(), "it opens here");
+        let locked = with(crate::vault::Vault::for_tests_without_key());
+        assert_eq!(code(locked.local_cookie_key(&id).await.unwrap_err()), Some("err.cookieKeyLocked"));
+        assert!(locked.lost_cookie_keys().await.unwrap().is_empty(), "a refusal is not a loss");
+
+        let after = with(crate::vault::Vault::for_tests([9u8; 32]));
+        assert_eq!(code(after.local_cookie_key(&id).await.unwrap_err()), Some("err.cookieKeyLost"));
+        let lost = after.lost_cookie_keys().await.unwrap();
+        assert_eq!(lost.iter().map(|(i, _)| i.as_str()).collect::<Vec<_>>(), vec![id.as_str()], "only the imported one");
+
+        let dir = std::env::temp_dir().join(format!("fury-lost-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(dir.join("Default/Network")).unwrap();
+        for (f, b) in [("Default/Network/Cookies", "jar"), ("Default/Login Data", "pw"), ("Default/History", "h"), (crate::rekey::KEY_MARKER, "m")] {
+            std::fs::write(dir.join(f), b).unwrap();
+        }
+        let aside = crate::rekey::set_aside_locked(&dir, &lost[0].1).unwrap();
+        assert!(crate::rekey::jar(&dir).is_none() && !dir.join(crate::rekey::KEY_MARKER).exists());
+        assert_eq!(std::fs::read_to_string(aside.join("Default-Network-Cookies")).unwrap(), "jar", "kept, not deleted");
+        assert_eq!(std::fs::read_to_string(aside.join("key.txt")).unwrap(), lost[0].1);
+        assert!(dir.join("Default/Login Data").exists() && dir.join("Default/History").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        after.clear_local_cookie_key(&id).await.unwrap();
+        assert_eq!(after.local_cookie_key(&id).await.unwrap(), None);
+        assert!(after.lost_cookie_keys().await.unwrap().is_empty());
+    }
+
     /// The keychain refused (or the key is another machine's): the password
     /// reads back blank, the form sends that blank back on save, and the
     /// stored one must survive it (tester, 15.10.2026).
@@ -1906,5 +2035,41 @@ mod tests {
         // With the key at hand, clearing is still clearing.
         s.upsert_proxy(&Proxy { password: None, ..back }).await.unwrap();
         assert_eq!(s.proxies().await.unwrap()[0].password, None);
+    }
+
+    /// The key is gone for good and the list is pasted again: the passwords go
+    /// back into the rows the profiles use, duplicates included.
+    #[tokio::test]
+    async fn pasting_the_list_again_repairs_proxies_that_lost_their_password() {
+        let s = store().await;
+        let px = |port: u16, user: &str, pw: &str| Proxy {
+            id: String::new(),
+            name: format!("h:{port}"),
+            kind: "http".into(),
+            host: "h".into(),
+            port,
+            username: Some(user.into()),
+            password: Some(pw.into()),
+            last_country: None,
+            last_ip: None,
+            last_timezone: None,
+            last_location: None,
+            rotate_url: None,
+            checker_url: None,
+        };
+        let a = s.upsert_proxy(&px(1, "u", "old")).await.unwrap();
+        let twin = s.upsert_proxy(&px(1, "u", "old")).await.unwrap();
+        let other = s.upsert_proxy(&px(2, "u", "old")).await.unwrap();
+        assert_eq!(s.refill_locked_proxy(&px(1, "u", "new")).await.unwrap(), None, "nothing is broken");
+
+        let s = Store { pool: s.pool.clone(), vault: std::sync::Arc::new(crate::vault::Vault::for_tests([9u8; 32])) };
+        assert!(s.proxy_password_locked(&a).await.unwrap());
+        assert_eq!(s.refill_locked_proxy(&px(1, "someone else", "new")).await.unwrap(), None);
+        assert_eq!(s.refill_locked_proxy(&px(1, "u", "new")).await.unwrap(), Some(a.clone()));
+        for id in [&a, &twin] {
+            assert!(!s.proxy_password_locked(id).await.unwrap());
+            assert_eq!(s.proxy(id).await.unwrap().unwrap().password.as_deref(), Some("new"));
+        }
+        assert!(s.proxy_password_locked(&other).await.unwrap(), "another proxy is not touched");
     }
 }

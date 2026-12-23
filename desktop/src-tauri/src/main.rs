@@ -239,6 +239,7 @@ fn main() {
             commands::mirror_typing,
             commands::warm_start,
             commands::vault_status,
+            commands::lost_cookies,
             commands::warm_status,
             commands::warm_stop,
             commands::warm_clear,

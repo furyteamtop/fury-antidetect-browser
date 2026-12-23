@@ -30,7 +30,7 @@ comparison is constant-time, because an attacker controls one side of it.
 
 ## The surface
 
-Thirteen endpoints. Each one is a method the desktop shell calls, or the few of
+Fourteen endpoints. Each one is a method the desktop shell calls, or the few of
 them the window (or the MCP server) calls in a row for the same job, so the HTTP
 surface cannot drift away from what the application does and be separately
 wrong.
@@ -49,6 +49,7 @@ wrong.
 | `GET`  | `/v1/trash`           | what is in the Trash |
 | `POST` | `/v1/profiles/purge`  | `{"id": "..."}`: gone for good, browser data included; only a profile already in the Trash, and not while it is open |
 | `POST` | `/v1/profiles/extensions` | `{"ids": [...], "path": "..."}` or `"store_id"`, or `"extensions": [...]` |
+| `POST` | `/v1/profiles/forget-cookies` | `{"id": "..."}`, `{"ids": [...]}` or `{"all": true}`: after a start failed with the code `err.cookieKeyLost`. The cookies nobody can read are put aside and the profile opens signed out |
 | `GET`  | `/v1/templates`       | the batch templates saved in the window |
 
 `start` with `"cdp": true` returns a DevTools endpoint:

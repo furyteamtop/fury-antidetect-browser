@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
+import { hostOs } from "./ProfileDialog";
 import { Icon, IconButton } from "./Icon";
 import { useCallback, useEffect, useState } from "react";
 import { api, type LocalProxy, type Profile } from "../api";
@@ -17,6 +18,12 @@ import { proxyExit, type ProxyAction } from "../proxyAction";
 
 const SORT_KEYS = ["name", "address", "lastSeen", "usedBy"] as const;
 type SortKey = (typeof SORT_KEYS)[number];
+
+/** The first few names: 402 of them pushed the table off the screen (23.12.2026). */
+function someOf(names: string[]): string {
+  const once = [...new Set(names)];
+  return once.length > 6 ? `${once.slice(0, 5).join(", ")} … +${once.length - 5}` : once.join(", ");
+}
 
 /** The proxies this machine knows about.
  *
@@ -82,6 +89,9 @@ export function Proxies({
    *  back blank, and nothing used to say so: a tester re-typed every one after
    *  an update (15.10.2026). */
   const [unreadable, setUnreadable] = useState<string[]>([]);
+  /** The key itself answers, so what still does not open was sealed by one
+   *  that is gone: asking again changes nothing, pasting the list does. */
+  const [keyLost, setKeyLost] = useState(false);
   const [stillLocked, setStillLocked] = useState(false);
 
   const load = useCallback(async () => {
@@ -92,7 +102,10 @@ export function Proxies({
       setError(say(e));
     }
     if (local) {
-      void api.vaultStatus().then((v) => setUnreadable(v.unreadable), () => {});
+      void api.vaultStatus().then((v) => {
+        setUnreadable(v.unreadable);
+        setKeyLost(v.available);
+      }, () => {});
     }
   }, [local]);
 
@@ -160,9 +173,9 @@ export function Proxies({
       {error && <div className="notice warnBar">{error}</div>}
       {unreadable.length > 0 && (
         <div className="notice warnBar">
-          {t("px.vaultUnreadable", { n: unreadable.length, list: unreadable.join(", ") })}
-          {stillLocked && <> {t("px.vaultStillLocked")}</>}{" "}
-          <button
+          {t(keyLost ? "px.vaultLost" : "px.vaultUnreadable", { n: unreadable.length, list: someOf(unreadable), button: t("pp.paste") })}
+          {!keyLost && stillLocked && <> {t(hostOs() === "Windows" ? "px.vaultStillLockedWin" : "px.vaultStillLocked")}</>}{" "}
+          {!keyLost && <button
             className="linky"
             onClick={async () => {
               const v = await api.vaultStatus(true).catch(() => null);
@@ -171,7 +184,7 @@ export function Proxies({
             }}
           >
             {t("px.vaultRetry")}
-          </button>
+          </button>}
         </div>
       )}
 

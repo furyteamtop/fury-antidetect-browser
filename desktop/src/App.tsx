@@ -174,6 +174,8 @@ export function App() {
   // A launch refused for having no proxy: the bar then offers the way out
   // instead of describing where it is ("нашёл) неочевидно)))", 17.11.2026).
   const [noProxyFor, setNoProxyFor] = useState<Profile | null>(null);
+  // The profile whose launch was refused because its cookie key is gone.
+  const [lostCookiesFor, setLostCookiesFor] = useState<Profile | null>(null);
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("");
   // The stage filter (5.5): "" is every stage, "\u0000none" is no stage.
@@ -580,6 +582,7 @@ export function App() {
     setLaunching((prev) => new Set(prev).add(profile.id));
     setError(null);
     setNoProxyFor(null);
+    setLostCookiesFor(null);
     try {
       const res = await api.launch(profile.id, force, profile.origin);
       // Restrictions are the technical half of "an operator cannot take the
@@ -606,12 +609,34 @@ export function App() {
     } catch (e) {
       setError(say(e));
       if (e instanceof ApiError && e.code === "err.noProxy") setNoProxyFor(profile);
+      if (e instanceof ApiError && e.code === "err.cookieKeyLost") setLostCookiesFor(profile);
     } finally {
       setLaunching((prev) => {
         const next = new Set(prev);
         next.delete(profile.id);
         return next;
       });
+    }
+  };
+
+  // One vault key sealed them all, so what is true of this profile is true of
+  // every other on the list, and asking 400 times would be no safer than once.
+  const forgetLostCookies = async (profile: Profile) => {
+    try {
+      const { profiles: lost } = await api.lostCookies();
+      const go = await ask({
+        title: t("ck.lostTitle"),
+        detail: t("ck.lostBody", { n: lost.length }),
+        confirmLabel: t("ck.lostGo"),
+        danger: true,
+      });
+      if (go === null) return;
+      const { failed } = await api.forgetCookies();
+      const mine = failed.find((f) => f.id === profile.id);
+      if (mine) return setError(mine.reason);
+      await onLaunch(profile);
+    } catch (e) {
+      setError(say(e));
     }
   };
 
@@ -1535,7 +1560,12 @@ export function App() {
                 {t("app.openProxySettings")}
               </button>
             )}
-            <button className="ghost" onClick={() => { setError(null); setNoProxyFor(null); }}>
+            {lostCookiesFor && (
+              <button className="primary" onClick={() => void forgetLostCookies(lostCookiesFor)}>
+                {t("ck.lostOpen")}
+              </button>
+            )}
+            <button className="ghost" onClick={() => { setError(null); setNoProxyFor(null); setLostCookiesFor(null); }}>
               {t("app.dismiss")}
             </button>
           </div>

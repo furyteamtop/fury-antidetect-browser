@@ -40,6 +40,12 @@ const ACCOUNT: &str = "vault-key";
 const PREFIX: &str = "fury:v1:";
 const NONCE_LEN: usize = 24;
 
+/// How long a refusal is believed on Windows, where asking again shows no
+/// dialog. Elsewhere it is believed until somebody presses "ask again".
+const ASK_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
+
+type KeyBytes = [u8; 32];
+
 /// The machine key, created on first use.
 ///
 /// Read once and cached for the process: a keychain read is a round trip to a
@@ -60,15 +66,22 @@ const NONCE_LEN: usize = 24;
 /// be remembered for the life of the process: one dismissed dialog after an
 /// update and every sealed proxy password read back as empty until Fury was
 /// restarted, with nothing on screen to say so (tester, 15.10.2026).
+///
+/// On Windows the key is kept twice, the second time in the data directory
+/// under the user's own DPAPI protection. Credential Manager refuses an agent
+/// started outside a desktop logon, and an entry removed from it used to be
+/// replaced by a new key in silence, which left every saved password unreadable
+/// from the next start on. A user with 402 proxies met one of the two on
+/// 23.12.2026.
 pub struct Vault {
     key: std::sync::Mutex<Key>,
 }
 
-#[derive(Clone, Copy)]
 enum Key {
     Unread,
-    Have([u8; 32]),
-    Failed,
+    /// The first one seals; all of them open.
+    Have(Vec<KeyBytes>),
+    Failed(std::time::Instant),
 }
 
 impl Vault {
@@ -79,16 +92,21 @@ impl Vault {
     /// The key, read from the keychain the first time anything needs it.
     /// Held across the read, as the OnceLock before it was: two callers must
     /// not put up two dialogs.
-    fn key(&self) -> Option<[u8; 32]> {
+    fn keys(&self) -> Option<Vec<KeyBytes>> {
         let mut k = self.key.lock().unwrap_or_else(|e| e.into_inner());
-        if let Key::Unread = *k {
+        let ask = match &*k {
+            Key::Unread => true,
+            Key::Failed(at) => cfg!(windows) && at.elapsed() >= ASK_AGAIN_AFTER,
+            Key::Have(_) => false,
+        };
+        if ask {
             *k = match load_or_create() {
-                Some(key) => Key::Have(key),
-                None => Key::Failed,
+                Some(keys) => Key::Have(keys),
+                None => Key::Failed(std::time::Instant::now()),
             };
         }
-        match *k {
-            Key::Have(key) => Some(key),
+        match &*k {
+            Key::Have(keys) => Some(keys.clone()),
             _ => None,
         }
     }
@@ -98,7 +116,7 @@ impl Vault {
     pub fn retry(&self) -> bool {
         {
             let mut k = self.key.lock().unwrap_or_else(|e| e.into_inner());
-            if let Key::Failed = *k {
+            if let Key::Failed(_) = *k {
                 *k = Key::Unread;
             }
         }
@@ -114,7 +132,7 @@ impl Vault {
     pub fn prime(self: &std::sync::Arc<Self>) {
         let vault = std::sync::Arc::clone(self);
         std::thread::spawn(move || {
-            let _ = vault.key();
+            let _ = vault.keys();
         });
     }
 
@@ -122,7 +140,7 @@ impl Vault {
     /// an unavailable keychain must not stop someone using the application,
     /// and refusing to save a proxy would do exactly that.
     pub fn seal(&self, plain: &str) -> String {
-        let Some(key) = self.key() else {
+        let Some(key) = self.keys().and_then(|k| k.first().copied()) else {
             return plain.to_string();
         };
         let nonce: [u8; NONCE_LEN] = rand::random();
@@ -159,36 +177,38 @@ impl Vault {
         let Some(rest) = stored.strip_prefix(PREFIX) else {
             return Some(stored.to_string());
         };
-        let key = self.key()?;
+        let keys = self.keys()?;
         let blob = base64::engine::general_purpose::STANDARD.decode(rest).ok()?;
         if blob.len() <= NONCE_LEN {
             return None;
         }
-        let cipher = XChaCha20Poly1305::new((&key).into());
-        cipher
-            .decrypt(XNonce::from_slice(&blob[..NONCE_LEN]), &blob[NONCE_LEN..])
-            .ok()
+        keys.iter()
+            .find_map(|key| {
+                XChaCha20Poly1305::new(key.into())
+                    .decrypt(XNonce::from_slice(&blob[..NONCE_LEN]), &blob[NONCE_LEN..])
+                    .ok()
+            })
             .and_then(|v| String::from_utf8(v).ok())
     }
 
     pub fn available(&self) -> bool {
-        self.key().is_some()
+        self.keys().is_some()
     }
 
     /// A vault with a known key, so tests never touch the real keychain — and
     /// never leave an entry behind on the machine that ran them.
     #[cfg(test)]
     pub fn for_tests(key: [u8; 32]) -> Self {
-        Self { key: std::sync::Mutex::new(Key::Have(key)) }
+        Self { key: std::sync::Mutex::new(Key::Have(vec![key])) }
     }
 
     #[cfg(test)]
     pub fn for_tests_without_key() -> Self {
-        Self { key: std::sync::Mutex::new(Key::Failed) }
+        Self { key: std::sync::Mutex::new(Key::Failed(std::time::Instant::now())) }
     }
 }
 
-fn load_or_create() -> Option<[u8; 32]> {
+fn load_or_create() -> Option<Vec<KeyBytes>> {
     // Never the real keychain from a test build. Tests that build a whole
     // Agent (`Agent::new`, the ipc tests) reach the vault through `open`, not
     // `for_tests`, and every rebuild of the test binary is a new program to
@@ -196,42 +216,158 @@ fn load_or_create() -> Option<[u8; 32]> {
     // the login keychain password again and again (03.12.2026). A fixed key in
     // memory seals and opens the same way and leaves nothing on the machine.
     if cfg!(test) {
-        return Some([0x5au8; 32]);
+        return Some(vec![[0x5au8; 32]]);
     }
-    from_keychain()
+    let copy = Copy::here();
+    let saved = copy.read();
+    settle(from_keychain(), saved, |k| copy.write(k), to_keychain)
 }
 
-fn from_keychain() -> Option<[u8; 32]> {
+/// What the credential store said.
+enum Stored {
+    Key(KeyBytes),
+    Nothing,
+    Refused,
+}
+
+/// Which keys to use, and what has to be written so the next start finds them.
+///
+/// A key is only ever made when neither place has one. One that is in the copy
+/// but not in the store goes back to the store.
+fn settle(
+    stored: Stored,
+    saved: Vec<KeyBytes>,
+    write_copy: impl Fn(&[KeyBytes]) -> bool,
+    write_store: impl Fn(&KeyBytes) -> bool,
+) -> Option<Vec<KeyBytes>> {
+    match stored {
+        Stored::Key(key) => {
+            let mut keys = vec![key];
+            keys.extend(saved.iter().copied().filter(|k| *k != key));
+            if keys != saved {
+                write_copy(&keys);
+            }
+            Some(keys)
+        }
+        Stored::Refused if saved.is_empty() => None,
+        Stored::Refused => {
+            tracing::warn!("the credential store refused; using this user's own copy of the vault key");
+            Some(saved)
+        }
+        Stored::Nothing if !saved.is_empty() => {
+            tracing::warn!("the vault key was gone from the credential store; put back from the copy");
+            write_store(&saved[0]);
+            Some(saved)
+        }
+        Stored::Nothing => {
+            let key: KeyBytes = rand::random();
+            // Logged because it is also what a removed credential looks like:
+            // passwords saved before this line do not open after it.
+            tracing::info!("no vault key on this machine; making one");
+            // Kept somewhere, or not used: a key nobody stored seals passwords
+            // that nothing can open after a restart.
+            let copied = write_copy(&[key]);
+            (write_store(&key) || copied).then(|| vec![key])
+        }
+    }
+}
+
+/// The copy in the data directory. Windows only; elsewhere it holds nothing.
+struct Copy {
+    #[cfg(windows)]
+    path: std::path::PathBuf,
+}
+
+#[cfg(windows)]
+impl Copy {
+    fn here() -> Self {
+        Self { path: crate::paths::data_dir().join("vault-keys.bin") }
+    }
+
+    fn read(&self) -> Vec<KeyBytes> {
+        let sealed = match std::fs::read(&self.path) {
+            Ok(b) => b,
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(error = %e, "could not read the copy of the vault key");
+                }
+                return Vec::new();
+            }
+        };
+        match fury_platform::user_seal::open(&sealed) {
+            Ok(plain) => plain.chunks_exact(32).filter_map(|c| c.try_into().ok()).collect(),
+            Err(e) => {
+                tracing::warn!(error = %e, "the copy of the vault key does not open for this user");
+                // Set aside rather than written over: it opens again if the
+                // Windows password that protects it comes back.
+                let aside = self.path.with_extension("unreadable");
+                if !aside.exists() {
+                    let _ = std::fs::rename(&self.path, aside);
+                }
+                Vec::new()
+            }
+        }
+    }
+
+    fn write(&self, keys: &[KeyBytes]) -> bool {
+        let done = fury_platform::user_seal::seal(&keys.concat()).and_then(|sealed| {
+            let part = self.path.with_extension("part");
+            std::fs::write(&part, sealed)?;
+            fury_platform::perms::owner_only_file(&part)?;
+            std::fs::rename(&part, &self.path)
+        });
+        if let Err(e) = &done {
+            tracing::warn!(error = %e, "could not keep a copy of the vault key");
+        }
+        done.is_ok()
+    }
+}
+
+#[cfg(not(windows))]
+impl Copy {
+    fn here() -> Self {
+        Self {}
+    }
+    fn read(&self) -> Vec<KeyBytes> {
+        Vec::new()
+    }
+    fn write(&self, _: &[KeyBytes]) -> bool {
+        false
+    }
+}
+
+fn to_keychain(key: &KeyBytes) -> bool {
+    let encoded = base64::engine::general_purpose::STANDARD.encode(key);
+    // Refusing to run would be worse. Losing the ability to seal is a
+    // downgrade; losing the application is a failure.
+    keyring::Entry::new(SERVICE, ACCOUNT)
+        .and_then(|e| e.set_password(&encoded))
+        .inspect_err(|e| tracing::warn!(error = %e, "could not store the vault key"))
+        .is_ok()
+}
+
+fn from_keychain() -> Stored {
     // Logged before the call, not after: on a signature the keychain does not
     // recognise this blocks until a dialog is answered, and the log is the only
     // place that says why.
     tracing::info!("reading the vault key — the OS may ask for permission");
 
-    let entry = keyring::Entry::new(SERVICE, ACCOUNT)
-        .inspect_err(|e| tracing::warn!(error = %e, "no credential store — secrets stay as typed"))
-        .ok()?;
-
-    match entry.get_password() {
-        Ok(existing) => base64::engine::general_purpose::STANDARD
-            .decode(existing)
+    match keyring::Entry::new(SERVICE, ACCOUNT).and_then(|e| e.get_password()) {
+        Ok(text) => match base64::engine::general_purpose::STANDARD
+            .decode(text)
             .ok()
-            .and_then(|v| v.try_into().ok()),
-        Err(keyring::Error::NoEntry) => {
-            let key: [u8; 32] = rand::random();
-            let encoded = base64::engine::general_purpose::STANDARD.encode(key);
-            match entry.set_password(&encoded) {
-                Ok(()) => Some(key),
-                Err(e) => {
-                    // Refusing to run would be worse. Losing the ability to
-                    // seal is a downgrade; losing the application is a failure.
-                    tracing::warn!(error = %e, "could not store the vault key");
-                    None
-                }
+            .and_then(|v| v.try_into().ok())
+        {
+            Some(key) => Stored::Key(key),
+            None => {
+                tracing::warn!("what the credential store holds is not a vault key");
+                Stored::Refused
             }
-        }
+        },
+        Err(keyring::Error::NoEntry) => Stored::Nothing,
         Err(e) => {
             tracing::warn!(error = %e, "could not read the vault key");
-            None
+            Stored::Refused
         }
     }
 }
@@ -285,5 +421,58 @@ mod tests {
         assert_eq!(none.seal("as typed"), "as typed");
         assert_eq!(none.open_value("as typed"), "as typed");
         assert!(!none.available());
+    }
+
+    const A: KeyBytes = [1; 32];
+    const B: KeyBytes = [2; 32];
+
+    /// `settle` with what it wrote: the keys, the copy, the store.
+    #[allow(clippy::type_complexity)]
+    fn settled(stored: Stored, saved: &[KeyBytes], disk: bool, store: bool) -> (Option<Vec<KeyBytes>>, Option<Vec<KeyBytes>>, Option<KeyBytes>) {
+        let (copy, kept) = (std::cell::RefCell::new(None), std::cell::Cell::new(None));
+        let keys = settle(
+            stored,
+            saved.to_vec(),
+            |k| {
+                *copy.borrow_mut() = Some(k.to_vec());
+                disk
+            },
+            |k| {
+                kept.set(Some(*k));
+                store
+            },
+        );
+        (keys, copy.into_inner(), kept.get())
+    }
+
+    #[test]
+    fn a_key_lost_by_the_credential_store_comes_back_from_the_copy() {
+        // The first start of this version copies the key it finds.
+        assert_eq!(settled(Stored::Key(A), &[], true, true), (Some(vec![A]), Some(vec![A]), None));
+        // And writes nothing on every start after it.
+        assert_eq!(settled(Stored::Key(A), &[A], true, true), (Some(vec![A]), None, None));
+        // Refused, as over SSH or from the scheduler.
+        assert_eq!(settled(Stored::Refused, &[A], true, true), (Some(vec![A]), None, None));
+        // Removed: the same key goes back, never a new one.
+        assert_eq!(settled(Stored::Nothing, &[A], true, true), (Some(vec![A]), None, Some(A)));
+        // Replaced: new values under the new key, old ones still open.
+        assert_eq!(settled(Stored::Key(B), &[A], true, true), (Some(vec![B, A]), Some(vec![B, A]), None));
+    }
+
+    #[test]
+    fn a_key_is_used_only_once_it_is_kept_somewhere() {
+        let (keys, copy, kept) = settled(Stored::Nothing, &[], true, false);
+        assert_eq!(keys, copy, "the copy alone is enough");
+        assert_eq!(keys.unwrap()[0], kept.unwrap());
+        assert_eq!(settled(Stored::Nothing, &[], false, false).0, None);
+        assert_eq!(settled(Stored::Refused, &[], true, true), (None, None, None), "a refusal is not an absence");
+    }
+
+    #[test]
+    fn an_older_key_still_opens_what_it_sealed() {
+        let sealed = Vault::for_tests(A).seal("old");
+        let both = Vault { key: std::sync::Mutex::new(Key::Have(vec![B, A])) };
+        assert_eq!(both.open_value(&sealed), "old");
+        assert!(!Vault::for_tests(A).opens(&both.seal("new")), "and the first key seals");
     }
 }

@@ -1477,6 +1477,11 @@ export const api = {
    *  (they read back blank); `retry` asks the keychain again. */
   vaultStatus: (retry = false): Promise<{ available: boolean; unreadable: string[] }> =>
     cmd("vault_status", { retry }),
+  /** Local profiles whose cookie key is gone from this computer. */
+  lostCookies: (): Promise<{ profiles: string[] }> => cmd("lost_cookies", { forget: false }),
+  /** Put their unreadable cookies aside, so they open signed out. */
+  forgetCookies: (): Promise<{ forgotten: string[]; failed: { id: string; reason: string }[] }> =>
+    cmd("lost_cookies", { forget: true }),
 
   // ---- warming ------------------------------------------------------------
 

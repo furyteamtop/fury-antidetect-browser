@@ -48,6 +48,7 @@ pub mod ipc;
 pub mod perms;
 pub mod process;
 pub mod tree;
+pub mod user_seal;
 #[cfg(windows)]
 pub mod version;
 
