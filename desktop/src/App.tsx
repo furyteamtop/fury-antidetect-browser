@@ -25,6 +25,7 @@ import { Users } from "./components/Users";
 import { ServerSetup } from "./components/ServerSetup";
 import { Enrol } from "./components/Enrol";
 import { Signup } from "./components/Signup";
+import { backupProblem } from "./components/Backups";
 import { Settings } from "./components/Settings";
 import { Sidebar, type View } from "./components/Sidebar";
 import { ShareDialog } from "./components/ShareDialog";
@@ -311,7 +312,7 @@ export function App() {
   /** Which settings tab opens. "Connect a server" in Users means the team
    *  tab; it opened on General, one more click away from the only field that
    *  matters there, and a tester could not find where to sign in (14.10.2026). */
-  const [settingsTab, setSettingsTab] = useState<"general" | "team" | "about">("general");
+  const [settingsTab, setSettingsTab] = useState<"general" | "team" | "data" | "about">("general");
   // Applied at the root before anything renders, so the first paint is already
   // the right theme rather than a flash of the wrong one.
   useTheme();
@@ -481,6 +482,30 @@ export function App() {
     const timer = setInterval(() => void refreshProfiles(), 5_000);
     return () => clearInterval(timer);
   }, [refreshProfiles]);
+
+  // Backups that stopped are found out about the day one is needed, unless
+  // the window says so. Asked again when the settings close: that is where it
+  // gets fixed. A hidden sentence comes back only when it says something new.
+  const [backupTrouble, setBackupTrouble] = useState<string | null>(null);
+  const [backupSeen, setBackupSeen] = useState<string | null>(null);
+  const agentReady = shell?.agent_ready ?? false;
+  useEffect(() => {
+    if (!agentReady || settingsOpen) return;
+    const look = () =>
+      api.backupStatus().then(
+        (s) =>
+          setBackupTrouble(
+            !s.enabled ? null
+              : s.problem ? backupProblem(s, t)
+              : s.failed.length > 0 ? t("bk.failed", { n: s.failed.length })
+              : null,
+          ),
+        () => {},
+      );
+    void look();
+    const timer = setInterval(look, 60_000);
+    return () => clearInterval(timer);
+  }, [agentReady, settingsOpen, t]);
 
   if (fatal) {
     return (
@@ -940,11 +965,13 @@ export function App() {
           });
   };
 
-  const importProject = async () => {
+  // `from`: the automatic backups' folder, where putting back is what is meant.
+  const importProject = async (from?: string) => {
           const path = await ask({
             title: t("ex.importTitle"),
             detail: t("ex.importDetail"),
             placeholder: t("ex.path"),
+            initial: from,
             confirmLabel: t("nav.import"),
           });
           if (!path) return;
@@ -954,7 +981,28 @@ export function App() {
             confirmLabel: t("nav.import"),
           });
           if (!pass) return;
+          const how = await ask({
+            title: t("ex.modeTitle"),
+            choices: [
+              { value: "new", label: t("ex.modeNew"), detail: t("ex.modeNewHint") },
+              { value: "replace", label: t("ex.modeReplace"), detail: t("ex.modeReplaceHint") },
+            ],
+            initial: from === undefined ? "new" : "replace",
+            confirmLabel: t("nav.import"),
+          });
+          if (!how) return;
           await transfer(async () => {
+            if (how === "replace") {
+              const r = await api.importOver(path, pass);
+              await load();
+              // Each list whole: these are the profiles to look at by hand.
+              if (r.failed.length > 0) setError(t("ex.replacedFailed", { names: r.failed.join("; ") }));
+              return [
+                t("ex.replaced", { r: r.replaced, a: r.added }),
+                r.open.length > 0 && t("ex.replacedOpen", { names: r.open.join(", ") }),
+                r.trashed.length > 0 && t("ex.replacedTrash", { names: r.trashed.join(", ") }),
+              ].filter(Boolean).join(" ");
+            }
             const r = await api.importProject(path, pass);
             await load();
             return r.projects > 1
@@ -1541,6 +1589,18 @@ export function App() {
                 <progress value={transferPct} max={100} style={{ width: "100%", marginTop: "var(--s-1)" }} />
               </div>
             )}
+          </div>
+        )}
+
+        {backupTrouble && backupTrouble !== backupSeen && (
+          <div className="notice" role="status">
+            {backupTrouble}
+            <button className="primary" onClick={() => { setSettingsTab("data"); setSettingsOpen(true); }}>
+              {t("bk.openSettings")}
+            </button>
+            <button className="ghost" onClick={() => setBackupSeen(backupTrouble)}>
+              {t("app.dismiss")}
+            </button>
           </div>
         )}
 
@@ -2190,7 +2250,8 @@ export function App() {
             hasProject={active !== null}
             onExport={exportProject}
             onExportAll={exportAllProjects}
-            onImport={importProject}
+            onImport={() => void importProject()}
+            onRestore={(dir) => void importProject(dir)}
             onChanged={setShell}
             onEnrol={() => {
               setSettingsOpen(false);

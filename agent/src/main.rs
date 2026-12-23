@@ -10,6 +10,7 @@
 //! Only the pieces that stand on their own today are wired up; see
 //! docs/09-roadmap.md for what is still missing.
 
+mod backup;
 mod blocklist;
 mod bookmarks;
 mod browse;
@@ -94,6 +95,8 @@ async fn main() -> anyhow::Result<()> {
             let agent = ipc::Agent::new().await?;
             // Farming plans run whether or not a window is open. See farm.rs.
             agent.start_farming();
+            // Copies of the profiles, once somebody turned them on. See backup.rs.
+            agent.start_backups();
             // The exit check's geo database, fetched and kept fresh in the
             // background. Until it is here the check answers from ipinfo.io
             // alone, as it always did. See geodb.rs.

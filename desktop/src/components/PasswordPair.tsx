@@ -60,12 +60,15 @@ export function PasswordPair({
   onPassword,
   onAgain,
   autoFocus,
+  labels,
 }: {
   password: string;
   again: string;
   onPassword: (v: string) => void;
   onAgain: (v: string) => void;
   autoFocus?: boolean;
+  /** What the two fields are called, where it is not a password. */
+  labels?: [string, string];
 }) {
   const { t } = useI18n();
   const [shown, setShown] = useState(false);
@@ -94,7 +97,7 @@ export function PasswordPair({
       <input
         type={shown ? "text" : "password"}
         className={shown ? "mono" : undefined}
-        placeholder={t("enrol.password")}
+        placeholder={labels?.[0] ?? t("enrol.password")}
         value={password}
         autoFocus={autoFocus}
         spellCheck={false}
@@ -108,7 +111,7 @@ export function PasswordPair({
       <input
         type={shown ? "text" : "password"}
         className={shown ? "mono" : undefined}
-        placeholder={t("enrol.passwordAgain")}
+        placeholder={labels?.[1] ?? t("enrol.passwordAgain")}
         value={again}
         spellCheck={false}
         autoCapitalize="off"

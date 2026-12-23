@@ -56,6 +56,35 @@ export interface LocalApiStatus {
   token_path: string;
 }
 
+/** Automatic backups of this machine's profiles (agent/src/backup.rs). */
+export interface BackupStatus {
+  enabled: boolean;
+  hours: number;
+  keep: number;
+  dir: string;
+  has_passphrase: boolean;
+  /** What stops all of it. */
+  problem: { kind: "passphrase" } | { kind: "folder"; detail: string } | null;
+  running: boolean;
+  /** Profiles on this machine, how many have a copy, how many are open. */
+  profiles: number;
+  copied: number;
+  open: number;
+  /** Seconds since the epoch. */
+  last: number | null;
+  bytes: number;
+  failed: { name: string; reason: string }[];
+}
+
+/** What an import over the profiles already here did. */
+export interface Restored {
+  replaced: number;
+  added: number;
+  open: string[];
+  trashed: string[];
+  failed: string[];
+}
+
 export interface MihomoRead {
   nodes: MihomoNode[];
   skipped: string[];
@@ -1604,6 +1633,13 @@ export const api = {
   importProject: (path: string, passphrase: string):
     Promise<{ project_id: string | null; projects: number; profiles: number }> =>
     cmd("import_project", { path, passphrase }),
+  /** The same, over the profiles already here; what is not here is added. */
+  importOver: (path: string, passphrase: string): Promise<Restored> =>
+    cmd("import_project", { path, passphrase, replace: true }),
+  backupStatus: (): Promise<BackupStatus> => cmd("backup_status"),
+  backupSet: (s: { enabled: boolean; hours: number; keep: number; dir: string; passphrase: string | null }):
+    Promise<BackupStatus> => cmd("backup_set", s),
+  backupRun: (): Promise<BackupStatus> => cmd("backup_run"),
   trash: (): Promise<Profile[]> => cmd<Profile[]>("trash"),
   /** Both take the row's origin: the trash holds this machine's deletions and
    *  the server's side by side, and restoring is a different call in each. */

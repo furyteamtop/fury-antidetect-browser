@@ -71,6 +71,7 @@ impl Progress {
 impl Drop for Running<'_> {
     fn drop(&mut self) {
         *self.0.busy.lock().unwrap() = false;
+        crate::transfer::forget_key();
     }
 }
 

@@ -293,6 +293,15 @@ pub struct Agent {
     farms: Arc<Mutex<crate::farm::Farms>>,
     /// How far the export or import that is running has got. See progress.rs.
     transfer: crate::progress::Progress,
+    /// Automatic backups: settings and what was last copied. See backup.rs.
+    backup: Arc<Mutex<crate::backup::Backup>>,
+    /// A copy is being written right now.
+    backing_up: std::sync::atomic::AtomicBool,
+    /// "Back up now", so that it does not wait for the next minute.
+    backup_wake: tokio::sync::Notify,
+    /// The loop, to end it before the process does: a copy may have a browser
+    /// running to convert cookies, and dropping the work is what closes it.
+    backup_loop: std::sync::OnceLock<tokio::task::AbortHandle>,
     /// A handle back to the Arc this agent lives in, for background work
     /// that outlives the IPC call that started it — a warm-up closing its
     /// browser through `stop`, so a team profile still pushes its bundle.
@@ -442,6 +451,10 @@ impl Agent {
             warmer: crate::warm::Warmer::new(),
             farms: Arc::new(Mutex::new(crate::farm::Farms::load(paths::farms_file()))),
             transfer: Default::default(),
+            backup: Arc::new(Mutex::new(crate::backup::Backup::load(paths::backup_file()))),
+            backing_up: Default::default(),
+            backup_wake: Default::default(),
+            backup_loop: Default::default(),
             exit_when_idle: std::sync::atomic::AtomicBool::new(false),
             me: std::sync::OnceLock::new(),
         });
@@ -507,6 +520,127 @@ impl Agent {
                 }
             }
         });
+    }
+
+    /// The backup loop: once a minute, copy the profiles that are due and
+    /// closed, one after another. See backup.rs.
+    pub fn start_backups(self: &Arc<Self>) {
+        let me = Arc::downgrade(self);
+        let task = tokio::spawn(async move {
+            loop {
+                let Some(agent) = me.upgrade() else { return };
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {}
+                    _ = agent.backup_wake.notified() => {}
+                }
+                if let Err(e) = agent.back_up().await {
+                    tracing::warn!(error = format!("{e:#}"), "automatic backup");
+                }
+                crate::transfer::forget_key();
+                agent.backing_up.store(false, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+        let _ = self.backup_loop.set(task.abort_handle());
+    }
+
+    fn end_backups(&self) {
+        if let Some(task) = self.backup_loop.get() {
+            task.abort();
+        }
+    }
+
+    async fn back_up(&self) -> anyhow::Result<()> {
+        use crate::backup::{self, Done};
+        let taken = {
+            let mut b = self.backup.lock().await;
+            let forced = std::mem::take(&mut b.now_wanted);
+            if !b.enabled && !forced {
+                return Ok(());
+            }
+            let mut taken = b.clone();
+            taken.now_wanted = forced;
+            self.backing_up.store(forced, std::sync::atomic::Ordering::SeqCst);
+            taken
+        };
+        let live = self.store.profiles(None).await?;
+        let now = backup::now();
+        let due: Vec<&Profile> = live.iter().filter(|p| taken.due(&p.id, now)).collect();
+        if due.is_empty() {
+            return Ok(());
+        }
+        let (root, phrase) = match backup::ready(&taken, self.store.vault()) {
+            Ok(r) => r,
+            Err(problem) => {
+                let mut b = self.backup.lock().await;
+                if b.problem.as_ref() != Some(&problem) {
+                    tracing::warn!(?problem, "automatic backups are not being made");
+                    b.problem = Some(problem);
+                    b.save()?;
+                }
+                return Ok(());
+            }
+        };
+        let core_for = |p: &Profile| self.export_core(p);
+        for p in due {
+            // An import may be putting this very profile back.
+            if self.transfer.active() {
+                break;
+            }
+            // Asked without waiting. When the list is in somebody's hands the
+            // files answer: `one` also throws a copy away if they changed.
+            let quiet = || {
+                self.running.try_lock().map_or(true, |r| !r.contains_key(&p.id))
+                    && !self.opening.lock().unwrap_or_else(|e| e.into_inner()).contains(&p.id)
+            };
+            let closed = !self.running.lock().await.contains_key(&p.id);
+            if !closed || !quiet() {
+                continue;
+            }
+            // As it is now: with hundreds of profiles this one's turn comes
+            // minutes after the list was read.
+            let Some(p) = &self.store.profile(&p.id).await? else { continue };
+            self.backing_up.store(true, std::sync::atomic::Ordering::SeqCst);
+            let done = backup::one(
+                &self.store,
+                p,
+                taken.profiles.get(&p.id),
+                &root,
+                taken.keep,
+                &phrase,
+                &paths::profile_dir,
+                &core_for,
+                &quiet,
+            )
+            .await;
+            match &done {
+                Err(e) => tracing::warn!(profile = %p.id, error = format!("{e:#}"), "a profile was not backed up"),
+                Ok(Done::Copied { bytes, .. }) => tracing::info!(profile = %p.id, bytes, "backed up"),
+                Ok(_) => {}
+            }
+            let mut b = self.backup.lock().await;
+            // The folder or the passphrase was changed meanwhile: what was
+            // just written belongs to the old settings.
+            if b.dir != taken.dir || b.passphrase != taken.passphrase || (taken.enabled && !b.enabled) {
+                return Ok(());
+            }
+            b.problem = None;
+            b.note(p, &done, backup::now());
+            b.save()?;
+            drop(b);
+            tokio::task::yield_now().await;
+        }
+        let mut b = self.backup.lock().await;
+        b.profiles.retain(|id, _| live.iter().any(|p| p.id == *id));
+        b.save()
+    }
+
+    async fn backup_status(&self) -> anyhow::Result<serde_json::Value> {
+        let live = self.store.profiles(None).await?;
+        let open = self.open_ids().await;
+        let open = live.iter().filter(|p| open.contains(&p.id)).count();
+        let b = self.backup.lock().await;
+        let running = b.now_wanted || self.backing_up.load(std::sync::atomic::Ordering::SeqCst);
+        Ok(b.status(&live, open, running))
     }
 
     /// Open a local profile with its debugging port and warm it.
@@ -659,6 +793,8 @@ impl Agent {
                 // pushed before the process that pushes it goes.
                 if agent.exit_when_idle.load(std::sync::atomic::Ordering::SeqCst) && agent.idle().await {
                     tracing::info!("the last profile closed after the shell quit; exiting");
+                    agent.end_backups();
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
                     std::process::exit(0);
                 }
             }
@@ -924,6 +1060,7 @@ impl Agent {
                     return Ok(json!({ "stopping": false, "when_idle": true }));
                 }
                 tracing::info!("the shell quit and nothing is open; exiting");
+                self.end_backups();
                 tokio::spawn(async {
                     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
                     std::process::exit(0);
@@ -937,6 +1074,7 @@ impl Agent {
                     anyhow::bail!("{open} profile(s) are open; close them first");
                 }
                 tracing::info!("shutting down on request");
+                self.end_backups();
                 // After the answer is written, not before: the caller waits for it.
                 tokio::spawn(async {
                     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -2777,6 +2915,37 @@ impl Agent {
                 Ok(json!({ "path": dest.display().to_string(), "bytes": bytes }))
             }
 
+            // Automatic backups (backup.rs): what is set, and how it goes.
+            "backup.status" => self.backup_status().await,
+
+            "backup.set" => {
+                let num = |k: &str, or: u32| params.get(k).and_then(|v| v.as_u64()).map_or(or, |n| n.min(100_000) as u32);
+                {
+                    let mut b = self.backup.lock().await;
+                    let dir = params.get("dir").and_then(|v| v.as_str()).filter(|d| !d.trim().is_empty());
+                    let dir = dir.map_or_else(|| b.dir.clone(), str::to_string);
+                    let (hours, keep) = (num("hours", b.hours), num("keep", b.keep));
+                    let enabled = params.get("enabled").and_then(|v| v.as_bool()).unwrap_or(b.enabled);
+                    let phrase = params.get("passphrase").and_then(|v| v.as_str());
+                    b.set(self.store.vault(), enabled, hours, keep, &dir, phrase)?;
+                }
+                self.backup_wake.notify_one();
+                self.backup_status().await
+            }
+
+            // Every closed profile now, whatever the clock says.
+            "backup.run" => {
+                {
+                    let mut b = self.backup.lock().await;
+                    if b.passphrase.is_none() {
+                        anyhow::bail!("choose a passphrase for the backups first");
+                    }
+                    b.now_wanted = true;
+                }
+                self.backup_wake.notify_one();
+                self.backup_status().await
+            }
+
             // How far the export or import has got; null when none runs.
             "projects.progress" => Ok(json!({ "percent": self.transfer.percent() })),
 
@@ -2818,6 +2987,17 @@ impl Agent {
                 let src = crate::transfer::user_file_path(&str_param(&params, "path")?)?;
                 let passphrase = str_param(&params, "passphrase")?;
                 let _bar = self.transfer.begin()?;
+                // Over the profiles already here instead of beside them.
+                if params.get("replace").and_then(|v| v.as_bool()) == Some(true) {
+                    let hold = |id: String| -> std::pin::Pin<
+                        Box<dyn std::future::Future<Output = Option<Box<dyn Send>>> + Send + '_>,
+                    > { Box::pin(async move { self.hold_closed(&id).await.map(|h| Box::new(h) as Box<dyn Send>) }) };
+                    let got = Box::pin(crate::transfer::import_over(
+                        &self.store, &src, &passphrase, paths::profile_dir, &hold, &self.transfer,
+                    ))
+                    .await?;
+                    return Ok(serde_json::to_value(got)?);
+                }
                 if src.is_dir() {
                     let got = crate::transfer::import_dir(
                         &self.store, &src, &passphrase, paths::profile_dir, &self.transfer,

@@ -90,7 +90,7 @@ pub async fn export_project(
     if with_data {
         expect(&profiles, &profile_dir, progress);
     }
-    export_profiles(store, &project.name, profiles, dest, passphrase, with_data, &profile_dir, core_for, progress).await
+    export_profiles(store, &project.name, profiles, dest, passphrase, with_data, false, &profile_dir, core_for, progress).await
 }
 
 /// The chosen profiles into one ordinary export file: what "export" on a
@@ -134,7 +134,7 @@ pub async fn export_selected(
     if with_data {
         expect(&chosen, &profile_dir, progress);
     }
-    export_profiles(store, &name, chosen, dest, passphrase, with_data, &profile_dir, core_for, progress).await
+    export_profiles(store, &name, chosen, dest, passphrase, with_data, false, &profile_dir, core_for, progress).await
 }
 
 /// Tell the bar how much these profiles are.
@@ -159,7 +159,7 @@ fn expect(profiles: &[Profile], profile_dir: &impl Fn(&str) -> PathBuf, progress
     }
 }
 
-fn check_passphrase(passphrase: &str) -> anyhow::Result<()> {
+pub fn check_passphrase(passphrase: &str) -> anyhow::Result<()> {
     if passphrase.chars().count() < 8 {
         anyhow::bail!("the passphrase must be at least 8 characters — this file holds live accounts");
     }
@@ -177,7 +177,7 @@ pub struct Exported {
 
 /// The name a profile with no live project travels under. It becomes the
 /// project it lands in, because an import always makes one.
-const NO_PROJECT: &str = "No project";
+pub const NO_PROJECT: &str = "No project";
 
 /// Every project into `dir`, one ordinary export file each, all under one
 /// passphrase -- the backup someone makes before an update or a move.
@@ -248,7 +248,7 @@ pub async fn export_all(
         // folder lists in the order they were made.
         let path = dir.join(format!("{:0width$}-{}.fury", n + 1, file_stem(&name)));
         let count = profiles.len();
-        let bytes = export_profiles(store, &name, profiles, &path, passphrase, with_data, &profile_dir, core_for, progress)
+        let bytes = export_profiles(store, &name, profiles, &path, passphrase, with_data, false, &profile_dir, core_for, progress)
             .await
             .map_err(|e| {
                 // The profiles are counted, because a file can hold none: a
@@ -276,10 +276,29 @@ fn fury_files(dir: &Path) -> anyhow::Result<std::vec::IntoIter<PathBuf>> {
     Ok(files.into_iter())
 }
 
+/// The files an import of this folder reads: its own, or, for the automatic
+/// backup's folder (backup.rs), the newest one of each profile's subfolder.
+/// Its names begin with the time, so the last in name order is the newest.
+fn files_to_import(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    let own: Vec<PathBuf> = fury_files(dir)?.collect();
+    if !own.is_empty() {
+        return Ok(own);
+    }
+    let mut subs: Vec<PathBuf> =
+        std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()).collect();
+    subs.sort();
+    // A subfolder that cannot be listed is an error, not one profile fewer.
+    let mut newest = Vec::new();
+    for sub in subs {
+        newest.extend(fury_files(&sub)?.last());
+    }
+    Ok(newest)
+}
+
 /// A project name as a file name on every system it may be restored on.
 /// Letters of any script are kept: a Cyrillic name turned into dashes is a
 /// folder of files nobody can tell apart.
-fn file_stem(name: &str) -> String {
+pub fn file_stem(name: &str) -> String {
     let stem: String = name
         .trim()
         .chars()
@@ -292,13 +311,17 @@ fn file_stem(name: &str) -> String {
 
 /// One project's worth of profiles into one file.
 #[allow(clippy::too_many_arguments)]
-async fn export_profiles(
+pub async fn export_profiles(
     store: &Store,
     project_name: &str,
     profiles: Vec<Profile>,
     dest: &Path,
     passphrase: &str,
     with_data: bool,
+    // Refuse a profile whose cookies can no longer be read here, instead of
+    // packing it signed out. For the automatic backup: such a copy would push
+    // the last good one out.
+    whole: bool,
     profile_dir: &impl Fn(&str) -> PathBuf,
     core_for: &CoreFor<'_>,
     progress: &Progress,
@@ -344,6 +367,12 @@ async fn export_profiles(
             } else {
                 None
             };
+            if whole && rekeyed.as_ref().is_some_and(|r| r.lost) {
+                anyhow::bail!(
+                    "its cookies can no longer be read: the key this computer kept them under is gone. \
+                     The copies made before are kept"
+                );
+            }
             let swaps = match &rekeyed {
                 Some(r) => r.swaps(&dir),
                 // Nothing to move: the jar is already under `key`, or holds no
@@ -408,7 +437,9 @@ async fn export_profiles(
     drop(moved);
     let compressed = archive.into_inner()?.finish()?;
 
-    let salt: [u8; SALT_LEN] = rand::random();
+    // Reused while the same passphrase is at hand (`derive_key`): what must
+    // never repeat under one key is the nonce, and that is 24 random bytes.
+    let salt = salt_for(passphrase);
     let nonce_bytes: [u8; NONCE_LEN] = rand::random();
     let cipher = XChaCha20Poly1305::new((&derive_key(passphrase, &salt, Version::V2)?).into());
     let sealed = cipher
@@ -443,7 +474,7 @@ pub async fn import_dir(
     profile_dir: impl Fn(&str) -> PathBuf,
     progress: &Progress,
 ) -> anyhow::Result<Vec<(String, usize)>> {
-    let files: Vec<PathBuf> = fury_files(dir)?.collect();
+    let files = files_to_import(dir)?;
     if files.is_empty() {
         anyhow::bail!("{} holds no .fury files", dir.display());
     }
@@ -490,16 +521,16 @@ pub async fn import_project(
     import_file(store, src, passphrase, profile_dir, progress).await
 }
 
-/// One file in. Counted in the bar by its own size, half when it is unpacked
-/// and half as its profiles are written: what is inside is not known before it
-/// is open, and a folder of files has to add up.
-async fn import_file(
-    store: &Store,
-    src: &Path,
-    passphrase: &str,
-    profile_dir: impl Fn(&str) -> PathBuf,
-    progress: &Progress,
-) -> anyhow::Result<(String, usize)> {
+/// What is in one file, decrypted and unpacked in memory.
+struct Opened {
+    manifest: Manifest,
+    /// Profile id as the file has it, path inside the profile, contents.
+    data: Vec<(String, PathBuf, Vec<u8>)>,
+    /// What is left of this file for the bar.
+    half: u64,
+}
+
+fn open_file(src: &Path, passphrase: &str, progress: &Progress) -> anyhow::Result<Opened> {
     let raw = std::fs::read(src)?;
     let version = match raw.get(..MAGIC.len()) {
         Some(m) if m == MAGIC => Version::V2,
@@ -557,6 +588,20 @@ async fn import_file(
     progress.did(half);
 
     let manifest = manifest.ok_or_else(|| anyhow::anyhow!("the archive has no manifest"))?;
+    Ok(Opened { manifest, data, half })
+}
+
+/// One file in. Counted in the bar by its own size, half when it is unpacked
+/// and half as its profiles are written: what is inside is not known before it
+/// is open, and a folder of files has to add up.
+async fn import_file(
+    store: &Store,
+    src: &Path,
+    passphrase: &str,
+    profile_dir: impl Fn(&str) -> PathBuf,
+    progress: &Progress,
+) -> anyhow::Result<(String, usize)> {
+    let Opened { manifest, data, half } = open_file(src, passphrase, progress)?;
     // Marked, because an import lands beside the project it came from as often
     // as not — and two identical names in a sidebar is a question the operator
     // has to answer by clicking.
@@ -626,6 +671,292 @@ async fn import_file(
     Ok((project_id, manifest.profiles.len()))
 }
 
+/// Keeps a profile closed while it is replaced; `None` when it is open.
+pub type Hold<'a> = dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Box<dyn Send>>> + Send + 'a>>
+    + Send
+    + Sync
+    + 'a;
+
+/// What an import over the profiles already here did.
+#[derive(Default, Debug, Serialize)]
+pub struct Restored {
+    pub replaced: usize,
+    pub added: usize,
+    /// Left as they are, by name: open now, and in the Trash.
+    pub open: Vec<String>,
+    pub trashed: Vec<String>,
+    /// Files and profiles that did not come in, with the reason.
+    pub failed: Vec<String>,
+}
+
+/// Import a file or a folder over what is here: a profile that is already on
+/// this machine is put back to what the file has, under the id and in the
+/// project it has now, and one that is not here is added. Profiles the file
+/// does not name are not touched (asked for by a user restoring after a lost
+/// Windows password, 23.12.2026: "overwrite the ones in the backup, keep the
+/// new ones").
+///
+/// Doing it twice gives the same result, so unlike an ordinary import one bad
+/// file or an open profile does not stop the rest.
+pub async fn import_over(
+    store: &Store,
+    src: &Path,
+    passphrase: &str,
+    profile_dir: impl Fn(&str) -> PathBuf,
+    hold: &Hold<'_>,
+    progress: &Progress,
+) -> anyhow::Result<Restored> {
+    let files = if src.is_dir() { files_to_import(src)? } else { vec![src.to_path_buf()] };
+    if files.is_empty() {
+        anyhow::bail!("{} holds no .fury files", src.display());
+    }
+    for file in &files {
+        progress.expect(std::fs::metadata(file)?.len());
+    }
+    let mut out = Restored::default();
+    // Profiles this import has written. Two profiles of one backup can share a
+    // fingerprint seed (a project imported twice), and the second must not be
+    // laid over the first.
+    let mut written = std::collections::HashSet::new();
+    for (n, file) in files.iter().enumerate() {
+        let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let opened = match open_file(file, passphrase, progress) {
+            Ok(o) => o,
+            // The first one: most likely the passphrase, and the same answer
+            // for each of four hundred files helps nobody.
+            Err(e) if n == 0 => anyhow::bail!("{name} was not imported: {e:#}"),
+            Err(e) => {
+                out.failed.push(format!("{name}: {e:#}"));
+                continue;
+            }
+        };
+        let Opened { manifest, mut data, half } = opened;
+        for profile in &manifest.profiles {
+            let (mine, rest) = data.into_iter().partition(|(id, _, _)| *id == profile.id);
+            data = rest;
+            if let Err(e) = land(store, &manifest, profile, mine, &profile_dir, hold, &mut written, &mut out).await {
+                out.failed.push(format!("{}: {e:#}", profile.name));
+            }
+        }
+        progress.did(half);
+    }
+    Ok(out)
+}
+
+/// One profile of the file, over the one here that it is, or as a new one.
+#[allow(clippy::too_many_arguments)]
+async fn land(
+    store: &Store,
+    manifest: &Manifest,
+    profile: &Profile,
+    data: Vec<(String, PathBuf, Vec<u8>)>,
+    profile_dir: &impl Fn(&str) -> PathBuf,
+    hold: &Hold<'_>,
+    written: &mut std::collections::HashSet<String>,
+    out: &mut Restored,
+) -> anyhow::Result<()> {
+    let live = store.profiles(None).await?;
+    // By id, which a backup made on this machine has. A profile that came here
+    // through an ordinary import was given a new id, and then the seed tells:
+    // it is random, 63 bits, and travels with the profile. Two with the same
+    // one are told apart by name, or not at all.
+    let here = live.iter().find(|p| p.id == profile.id).or_else(|| {
+        let same: Vec<&Profile> =
+            live.iter().filter(|p| p.fp_seed == profile.fp_seed && !written.contains(&p.id)).collect();
+        match same.as_slice() {
+            [one] => Some(*one),
+            many => {
+                let mut named = many.iter().filter(|p| p.name == profile.name);
+                named.next().filter(|_| named.next().is_none()).copied()
+            }
+        }
+    });
+    if here.is_none() && store.deleted_profile_exists(&profile.id).await? {
+        out.trashed.push(profile.name.clone());
+        return Ok(());
+    }
+
+    let id = match here {
+        Some(p) => p.id.clone(),
+        // The file's own id when it is free, so scripts that name profiles by
+        // id go on working on a machine restored from a backup. It becomes a
+        // directory name, so only a real one is taken.
+        None if uuid::Uuid::parse_str(&profile.id).is_ok_and(|u| u.to_string() == profile.id) => profile.id.clone(),
+        None => uuid::Uuid::now_v7().to_string(),
+    };
+    let Some(_held) = hold(id.clone()).await else {
+        out.open.push(profile.name.clone());
+        return Ok(());
+    };
+
+    // The proxy that is here under the same address and login is the same
+    // proxy. Its password stays, as the newer of the two, unless it is the one
+    // thing that cannot be read any more.
+    let mut proxy_id = None;
+    if let Some(px) = profile.proxy.as_ref().and_then(|x| manifest.proxies.iter().find(|p| p.id == x.id)) {
+        proxy_id = match store.refill_locked_proxy(px).await? {
+            Some(id) => Some(id),
+            None => store
+                .proxies()
+                .await?
+                .into_iter()
+                .find(|x| {
+                    (&x.kind, &x.host, x.port) == (&px.kind, &px.host, px.port)
+                        && x.username.as_deref().unwrap_or("") == px.username.as_deref().unwrap_or("")
+                })
+                .map(|x| x.id),
+        };
+        if proxy_id.is_none() {
+            proxy_id = Some(store.upsert_proxy(&Proxy { id: String::new(), ..px.clone() }).await?);
+        }
+    }
+    let project_id = match here {
+        Some(p) => p.project_id.clone(),
+        None if manifest.project_name == NO_PROJECT => None,
+        None => match store.projects().await?.into_iter().find(|p| p.name == manifest.project_name) {
+            Some(p) => Some(p.id),
+            None => Some(store.create_project(&manifest.project_name, "").await?),
+        },
+    };
+    let key = match manifest.cookie_keys.get(&profile.id) {
+        Some(hex) => Some(
+            crate::bundle::unhex(hex).ok_or_else(|| anyhow::anyhow!("the archive holds a damaged cookie key"))?,
+        ),
+        None => None,
+    };
+
+    // Written beside, then swapped: a disk that fills half way leaves the
+    // profile as it was. A file without browser data leaves the data alone.
+    let dir = profile_dir(&id);
+    let swap = if data.is_empty() { None } else { Some(Swapped::new(&dir, &data)?) };
+    let fresh = Profile { id: id.clone(), project_id, proxy: None, proxy_id, ..profile.clone() };
+    store.put_back_profile(&fresh, swap.is_some().then_some(key)).await?;
+    if let Some(s) = swap {
+        s.keep();
+    }
+    if here.is_some() {
+        out.replaced += 1;
+    } else {
+        out.added += 1;
+    }
+    written.insert(id);
+    Ok(())
+}
+
+/// A profile directory replaced by another one, and put back if dropped before
+/// `keep`.
+struct Swapped {
+    dir: PathBuf,
+    old: Option<PathBuf>,
+    kept: bool,
+}
+
+impl Swapped {
+    fn new(dir: &Path, data: &[(String, PathBuf, Vec<u8>)]) -> anyhow::Result<Self> {
+        let tag = uuid::Uuid::now_v7();
+        let fresh = dir.with_extension(format!("incoming-{tag}"));
+        let write = || -> std::io::Result<()> {
+            for (_, inner, bytes) in data {
+                let target = fresh.join(inner);
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(target, bytes)?;
+            }
+            Ok(())
+        };
+        if let Err(e) = write() {
+            let _ = std::fs::remove_dir_all(&fresh);
+            return Err(e.into());
+        }
+        let old = dir.exists().then(|| dir.with_extension(format!("replaced-{tag}")));
+        if let Some(old) = &old {
+            if let Err(e) = rename_patiently(dir, old) {
+                let _ = std::fs::remove_dir_all(&fresh);
+                return Err(e.into());
+            }
+        }
+        let this = Self { dir: dir.to_path_buf(), old, kept: false };
+        // Dropping `this` on the error puts the old one back.
+        if let Err(e) = rename_patiently(&fresh, dir) {
+            let _ = std::fs::remove_dir_all(&fresh);
+            return Err(e.into());
+        }
+        Ok(this)
+    }
+
+    fn keep(mut self) {
+        self.kept = true;
+        if let Some(old) = &self.old {
+            if let Err(e) = std::fs::remove_dir_all(old) {
+                tracing::warn!(error = %e, dir = %old.display(), "could not remove the data a restore replaced");
+            }
+        }
+    }
+}
+
+impl Drop for Swapped {
+    fn drop(&mut self) {
+        if self.kept {
+            return;
+        }
+        let _ = std::fs::remove_dir_all(&self.dir);
+        if let Some(old) = &self.old {
+            if let Err(e) = rename_patiently(old, &self.dir) {
+                tracing::error!(error = %e, dir = %old.display(), "could not put a profile's data back; it is still here");
+            }
+        }
+    }
+}
+
+/// On Windows a directory cannot be renamed while an antivirus or the search
+/// indexer has a file in it open, which passes in moments.
+fn rename_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(_) if cfg!(windows) && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            r => return r,
+        }
+    }
+}
+
+/// The key made last, and what it was made from. A backup of four hundred
+/// profiles is four hundred files under one passphrase, and a second of Argon2
+/// for each would be most of its time. Forgotten by `forget_key` once the work
+/// that needed it is over.
+type Derived = (String, Vec<u8>, Version, [u8; 32]);
+static LAST_KEY: std::sync::Mutex<Option<Derived>> = std::sync::Mutex::new(None);
+
+pub fn forget_key() {
+    *LAST_KEY.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn salt_for(passphrase: &str) -> [u8; SALT_LEN] {
+    LAST_KEY
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|(p, _, v, _)| p == passphrase && *v == Version::V2)
+        .and_then(|(_, s, _, _)| s.as_slice().try_into().ok())
+        .unwrap_or_else(rand::random)
+}
+
+fn derive_key(passphrase: &str, salt: &[u8], version: Version) -> anyhow::Result<[u8; 32]> {
+    if let Some((p, s, v, key)) = LAST_KEY.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        if p == passphrase && s == salt && *v == version {
+            return Ok(*key);
+        }
+    }
+    let key = stretch(passphrase, salt, version)?;
+    // Not held over the second above: two that work at once do not wait.
+    *LAST_KEY.lock().unwrap_or_else(|e| e.into_inner()) = Some((passphrase.to_string(), salt.to_vec(), version, key));
+    Ok(key)
+}
+
 /// Turn the passphrase into a key.
 ///
 /// `Argon2::default()` is 19 MiB and two passes — chosen for hashing a login
@@ -643,7 +974,7 @@ async fn import_file(
 ///
 /// V1 files keep opening with the old parameters. Refusing them to fix the
 /// derivation would strand exports people already made.
-fn derive_key(passphrase: &str, salt: &[u8], version: Version) -> anyhow::Result<[u8; 32]> {
+fn stretch(passphrase: &str, salt: &[u8], version: Version) -> anyhow::Result<[u8; 32]> {
     let mut key = [0u8; 32];
     let argon = match version {
         Version::V1 => Argon2::default(),
@@ -763,7 +1094,7 @@ fn resolve_in(raw: &str, home: Option<&Path>) -> anyhow::Result<PathBuf> {
     Ok(base.join(given))
 }
 
-fn home_dir() -> Option<PathBuf> {
+pub fn home_dir() -> Option<PathBuf> {
     let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
@@ -875,6 +1206,128 @@ mod tests {
         export_project(&s, &project, &out, "correct horse battery", false, none, &no_core, &Progress::default())
             .await
             .unwrap();
+    }
+
+    type Held = std::pin::Pin<Box<dyn std::future::Future<Output = Option<Box<dyn Send>>> + Send>>;
+
+    /// Every profile is closed, except the ones with these ids.
+    fn all_but(open: &[&str]) -> impl Fn(String) -> Held + Send + Sync {
+        let open: Vec<String> = open.iter().map(|s| s.to_string()).collect();
+        move |id| {
+            let held = (!open.contains(&id)).then(|| Box::new(()) as Box<dyn Send>);
+            Box::pin(async move { held })
+        }
+    }
+
+    /// 23.12.2026, a user after a lost Windows password: put the backup's
+    /// profiles back over the broken ones, and leave the newer ones alone.
+    /// His were imported once, so their ids are not the file's.
+    #[tokio::test]
+    async fn an_import_over_replaces_what_it_has_and_leaves_the_rest() {
+        let (s, dir) = store().await;
+        let project = s.default_project().await.unwrap();
+        let px = |password: &str| Proxy {
+            id: String::new(),
+            password: Some(password.into()),
+            ..serde_json::from_value(serde_json::json!({
+                "id": "", "name": "p", "kind": "http", "host": "10.0.0.1", "port": 8000, "username": "u"
+            }))
+            .unwrap()
+        };
+        let proxy = s.upsert_proxy(&px("secret")).await.unwrap();
+        let first = s
+            .upsert_profile(&Profile { proxy_id: Some(proxy.clone()), ..profile(&project, "a") })
+            .await
+            .unwrap();
+        let root = dir.join("profiles");
+        let at = move |pid: &str| root.join(pid);
+        jar_with(&at(&first), &[b"f10\x01\x02"]).await;
+        s.set_local_cookie_key(&first, &[9; 32]).await.unwrap();
+        let file = dir.join("x.fury");
+        let phrase = "correct horse battery";
+        let bar = Progress::default();
+        export_project(&s, &project, &file, phrase, true, at.clone(), &no_core, &bar).await.unwrap();
+
+        // The same profile under another id, as an ordinary import leaves it.
+        let (moved, _) = import_project(&s, &file, phrase, at.clone(), &bar).await.unwrap();
+        let id = s.profiles(Some(&moved)).await.unwrap()[0].id.clone();
+        s.delete_profile(&first).await.unwrap();
+        s.purge_profile(&first, &at(&first)).await.unwrap();
+        // Used since, broken since; and one made since.
+        s.upsert_profile(&Profile { name: "renamed".into(), ..s.profile(&id).await.unwrap().unwrap() }).await.unwrap();
+        s.set_local_cookie_key(&id, &[1; 32]).await.unwrap();
+        std::fs::write(at(&id).join("Default/later"), "x").unwrap();
+        let newer = s.upsert_profile(&profile(&project, "newer")).await.unwrap();
+        std::fs::create_dir_all(at(&newer)).unwrap();
+        std::fs::write(at(&newer).join("mine"), "x").unwrap();
+        let proxies = s.proxies().await.unwrap().len();
+        let projects = s.projects().await.unwrap().len();
+
+        // Open: not touched, and said so.
+        let got = import_over(&s, &file, phrase, at.clone(), &all_but(&[&id]), &bar).await.unwrap();
+        assert_eq!((got.replaced, got.added, got.open), (0, 0, vec!["a".to_string()]));
+        assert!(at(&id).join("Default/later").exists());
+
+        for _ in 0..2 {
+            let got = import_over(&s, &file, phrase, at.clone(), &all_but(&[]), &bar).await.unwrap();
+            assert_eq!((got.replaced, got.added, got.failed.len()), (1, 0, 0), "{got:?}");
+        }
+        let p = s.profile(&id).await.unwrap().unwrap();
+        assert_eq!((p.name.as_str(), p.project_id.as_deref()), ("a", Some(moved.as_str())));
+        assert_eq!(s.local_cookie_key(&id).await.unwrap(), Some([9; 32]));
+        assert!(!at(&id).join("Default/later").exists() && at(&id).join("Default/Network/Cookies").exists());
+        assert!(at(&newer).join("mine").exists(), "a profile that is not in the file was touched");
+        assert_eq!(s.proxies().await.unwrap().len(), proxies, "the proxy was here already");
+        assert_eq!(s.projects().await.unwrap().len(), projects, "no empty project");
+        // Nothing left lying beside the profiles.
+        assert_eq!(std::fs::read_dir(dir.join("profiles")).unwrap().count(), 2);
+
+        // Not here at all: added, under the id the file has.
+        s.delete_profile(&id).await.unwrap();
+        s.purge_profile(&id, &at(&id)).await.unwrap();
+        let got = import_over(&s, &file, phrase, at.clone(), &all_but(&[]), &bar).await.unwrap();
+        assert_eq!((got.replaced, got.added), (0, 1));
+        assert!(s.profile(&first).await.unwrap().is_some());
+        // In the Trash: stays there.
+        s.delete_profile(&first).await.unwrap();
+        let got = import_over(&s, &file, phrase, at.clone(), &all_but(&[]), &bar).await.unwrap();
+        assert_eq!((got.replaced, got.added, got.trashed.len()), (0, 0, 1));
+        assert!(import_over(&s, &file, "not the phrase", at, &all_but(&[]), &bar).await.is_err());
+    }
+
+    /// A file without browser data must not take the data that is here.
+    #[tokio::test]
+    async fn an_import_over_without_data_keeps_the_data() {
+        let (s, dir) = store().await;
+        let project = s.default_project().await.unwrap();
+        let id = s.upsert_profile(&profile(&project, "a")).await.unwrap();
+        let root = dir.join("profiles");
+        let at = move |pid: &str| root.join(pid);
+        jar_with(&at(&id), &[b"f10\x01"]).await;
+        s.set_local_cookie_key(&id, &[9; 32]).await.unwrap();
+        let (file, bar) = (dir.join("x.fury"), Progress::default());
+        export_project(&s, &project, &file, "correct horse", false, at.clone(), &no_core, &bar).await.unwrap();
+        s.set_local_cookie_key(&id, &[3; 32]).await.unwrap();
+        let got = import_over(&s, &file, "correct horse", at.clone(), &all_but(&[]), &bar).await.unwrap();
+        assert_eq!(got.replaced, 1);
+        assert!(at(&id).join("Default/Network/Cookies").exists());
+        assert_eq!(s.local_cookie_key(&id).await.unwrap(), Some([3; 32]));
+    }
+
+    #[test]
+    fn data_that_was_not_kept_goes_back() {
+        let dir = crate::tmp::TempDir::new("swap");
+        let at = dir.join("p");
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(at.join("old"), "x").unwrap();
+        let data = vec![("p".to_string(), PathBuf::from("Default/new"), b"y".to_vec())];
+        let swap = Swapped::new(&at, &data).unwrap();
+        assert!(at.join("Default/new").exists() && !at.join("old").exists());
+        drop(swap);
+        assert!(at.join("old").exists() && !at.join("Default/new").exists());
+        Swapped::new(&at, &data).unwrap().keep();
+        assert!(!at.join("old").exists());
+        assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 1);
     }
 
     fn profile(project: &str, name: &str) -> Profile {

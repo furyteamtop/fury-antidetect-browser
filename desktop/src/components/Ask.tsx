@@ -14,6 +14,9 @@ interface Request {
   danger?: boolean;
   /** A password: typed into a field that does not show it. */
   secret?: boolean;
+  /** One of these, the first unless `initial` names another; the answer is
+   *  its value. */
+  choices?: { value: string; label: string; detail: string }[];
 }
 
 /** Confirmations and prompts, drawn by the application.
@@ -38,7 +41,7 @@ export function useAsk(): {
 
   const ask = useCallback((req: Request) => {
     setRequest(req);
-    setValue(req.initial ?? "");
+    setValue(req.initial ?? req.choices?.[0].value ?? "");
     return new Promise<string | null>((resolve) => {
       resolver.current = resolve;
     });
@@ -63,7 +66,7 @@ export function useAsk(): {
         onSubmit={(e) => {
           e.preventDefault();
           // A prompt with nothing typed is a cancel, not an empty name.
-          settle(request.placeholder !== undefined ? value.trim() || null : "");
+          settle(request.placeholder !== undefined || request.choices ? value.trim() || null : "");
         }}
       >
         <div style={{ padding: "var(--s-5) var(--s-5) var(--s-3)" }}>
@@ -71,6 +74,22 @@ export function useAsk(): {
             {request.title}
           </div>
           {request.detail && <p className="hint" style={{ margin: 0 }}>{request.detail}</p>}
+          {request.choices?.map((c, n) => (
+            <label key={c.value} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: "var(--s-3)" }}>
+              <input
+                type="radio"
+                name="ask-choice"
+                style={{ width: "auto", marginTop: 3 }}
+                autoFocus={n === 0}
+                checked={value === c.value}
+                onChange={() => setValue(c.value)}
+              />
+              <span>
+                {c.label}
+                <span className="hint" style={{ display: "block", margin: 0 }}>{c.detail}</span>
+              </span>
+            </label>
+          ))}
           {request.placeholder !== undefined && (
             <input
               style={{ marginTop: "var(--s-3)" }}
@@ -99,7 +118,7 @@ export function useAsk(): {
             className={request.danger ? "danger" : "primary"}
             // Autofocus goes to the input when there is one; otherwise the
             // action gets it, so Enter and Escape both work with no mouse.
-            autoFocus={request.placeholder === undefined}
+            autoFocus={request.placeholder === undefined && !request.choices}
             disabled={request.placeholder !== undefined && !value.trim()}
           >
             {request.confirmLabel}

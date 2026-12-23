@@ -3399,10 +3399,10 @@ pub async fn export_dir() -> R<serde_json::Value> {
 }
 
 #[tauri::command]
-pub async fn import_project(path: String, passphrase: String) -> R<serde_json::Value> {
+pub async fn import_project(path: String, passphrase: String, replace: Option<bool>) -> R<serde_json::Value> {
     Ok(crate::agent::call(
         "projects.import",
-        serde_json::json!({ "path": path, "passphrase": passphrase }),
+        serde_json::json!({ "path": path, "passphrase": passphrase, "replace": replace.unwrap_or(false) }),
     )
     .await?)
 }
@@ -3856,6 +3856,35 @@ pub async fn local_api_status() -> R<serde_json::Value> {
 #[tauri::command]
 pub async fn local_api_set(enabled: bool, port: Option<u16>) -> R<serde_json::Value> {
     Ok(crate::agent::call("api.set", serde_json::json!({ "enabled": enabled, "port": port })).await?)
+}
+
+/// Automatic backups (agent/src/backup.rs): how they are set and going.
+#[tauri::command]
+pub async fn backup_status() -> R<serde_json::Value> {
+    Ok(crate::agent::call("backup.status", serde_json::json!({})).await?)
+}
+
+/// `passphrase` only when it is a new one; the saved one is never handed back.
+#[tauri::command]
+pub async fn backup_set(
+    enabled: bool,
+    hours: u32,
+    keep: u32,
+    dir: String,
+    passphrase: Option<String>,
+) -> R<serde_json::Value> {
+    Ok(crate::agent::call(
+        "backup.set",
+        serde_json::json!({
+            "enabled": enabled, "hours": hours, "keep": keep, "dir": dir, "passphrase": passphrase,
+        }),
+    )
+    .await?)
+}
+
+#[tauri::command]
+pub async fn backup_run() -> R<serde_json::Value> {
+    Ok(crate::agent::call("backup.run", serde_json::json!({})).await?)
 }
 
 /// Mihomo nodes from a subscription address or pasted text (a Clash config,

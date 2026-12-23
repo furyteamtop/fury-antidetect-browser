@@ -132,6 +132,29 @@ pub async fn census(jar: &Path) -> anyhow::Result<Census> {
     Ok(census)
 }
 
+/// Whether a jar has cookies that have not run out but the browser read none
+/// of them: the key they are under is gone (a reset Windows password takes it
+/// along). The browser says nothing about it and drops the rows.
+async fn unreadable(jar: &Path, read: usize) -> bool {
+    if read > 0 {
+        return false;
+    }
+    let Ok(mut db) = SqliteConnectOptions::new().filename(jar).read_only(true).connect().await else {
+        return false;
+    };
+    // Chromium counts microseconds from 1601; 0 is a session cookie.
+    let living: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM cookies WHERE length(encrypted_value) > 0 \
+         AND (expires_utc = 0 OR expires_utc / 1000000 - 11644473600 > CAST(strftime('%s','now') AS INTEGER))",
+    )
+    .fetch_one(&mut db)
+    .await
+    .unwrap_or(0);
+    use sqlx::Connection;
+    let _ = db.close().await;
+    living > 0
+}
+
 /// What the browser needs in order to start at all.
 pub struct Core<'a> {
     pub binary: &'a Path,
@@ -170,6 +193,8 @@ pub struct Rekeyed {
     pub read: usize,
     /// Of those, the ones it refused to take back. Named in the log.
     pub refused: usize,
+    /// The jar had cookies and none could be read. See `unreadable`.
+    pub lost: bool,
 }
 
 /// The browser, for as long as the exchange lasts.
@@ -303,7 +328,9 @@ pub async fn rekey(profile_dir: &Path, core: &Core<'_>, key: [u8; 32]) -> anyhow
     let (read, kept) = exchange?;
     closed?;
 
-    finish(scratch, copy, key, before, read, &kept).await.map(Some)
+    let lost = unreadable(&profile_dir.join(&rel), read).await;
+    let done = finish(scratch, copy, key, before, read, &kept).await?;
+    Ok(Some(Rekeyed { lost, ..done }))
 }
 
 /// Check what came out, and hand it over with the key's fingerprint beside it.
@@ -349,7 +376,7 @@ async fn finish(
         rows_after = after.rows,
         "moved the cookie jar onto the profile's key"
     );
-    Ok(Rekeyed { _scratch: scratch, jar: copy, marker, read, refused })
+    Ok(Rekeyed { _scratch: scratch, jar: copy, marker, read, refused, lost: false })
 }
 
 /// Set cookies read out of one jar into the browser at `ws`, after clearing

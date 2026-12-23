@@ -129,6 +129,11 @@ pub fn templates_file() -> PathBuf {
     data_dir().join("templates.json")
 }
 
+/// Automatic backups: the settings and what was last copied (backup.rs).
+pub fn backup_file() -> PathBuf {
+    data_dir().join("backup.json")
+}
+
 /// Farming plans and where each profile is in them (farm.rs): one JSON file,
 /// rewritten when it changes.
 pub fn farms_file() -> PathBuf {

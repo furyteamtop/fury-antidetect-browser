@@ -1128,6 +1128,30 @@ impl Store {
         Ok(())
     }
 
+    /// Put a profile back to what a backup has, the fingerprint seed included,
+    /// which `upsert_profile` never changes on a profile that exists. With
+    /// `cookie_key` the browser data was put back too, and this is the key (or
+    /// none) its cookies are under. All of it or nothing.
+    pub async fn put_back_profile(&self, p: &Profile, cookie_key: Option<Option<[u8; 32]>>) -> anyhow::Result<()> {
+        let before = self.profile(&p.id).await?.is_some();
+        self.upsert_profile(p).await?;
+        let sealed = cookie_key.map(|k| k.map(|k| self.vault.seal(&crate::bundle::hex(&k))));
+        let done = sqlx::query(
+            "UPDATE profiles SET fp_seed = ?, cookie_key = CASE WHEN ? THEN ? ELSE cookie_key END WHERE id = ?",
+        )
+        .bind(p.fp_seed)
+        .bind(sealed.is_some())
+        .bind(sealed.flatten())
+        .bind(&p.id)
+        .execute(&self.pool)
+        .await;
+        if done.is_err() && !before {
+            let _ = sqlx::query("DELETE FROM profiles WHERE id = ?").bind(&p.id).execute(&self.pool).await;
+        }
+        done?;
+        Ok(())
+    }
+
     /// What is in the trash, newest first.
     ///
     /// Across every project rather than per project: someone looking for a

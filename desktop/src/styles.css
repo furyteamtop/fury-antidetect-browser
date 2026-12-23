@@ -349,7 +349,9 @@ textarea {
 }
 
 .proxyLabel {
-  min-width: 0;
+  /* Not 0: in a window about 1000 px wide the column shrank until an address
+     stood one character to a line. The table scrolls sideways instead. */
+  min-width: 14ch;
   overflow-wrap: anywhere;
 }
 

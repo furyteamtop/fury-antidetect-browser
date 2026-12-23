@@ -105,6 +105,21 @@ this computer open or with none. Import first, then give profiles to the team.
 - Search matches name, tag and proxy; tag and stage filters sit beside it.
 - A profile's **cookies** can be exported and imported as JSON.
 
+### Backups
+
+In "Settings → Data → Automatic backups", turn backups on and set how often to make them, how many
+copies to keep, the folder and a passphrase. Fury then copies the profiles of this computer by itself:
+cookies, settings and proxies, one encrypted `.fury` file per profile. A copy is made only when the
+profile has changed. An open profile is copied after it closes. Copies are made while Fury is running.
+Team profiles are not included, they are on the server.
+
+Keep the passphrase somewhere other than this computer: without it the copies cannot be opened, and
+after a Windows password reset Fury will not remember it either.
+
+To bring profiles back, press "Restore…" in the same place. Every import now asks what to do with
+profiles that are already here: add everything as new, or replace them with what the file has.
+Profiles that are not in the file are left alone.
+
 ## 3. Proxies
 
 **Proxies** on the left, **Add proxy**. Paste a list, one per line, in any of
