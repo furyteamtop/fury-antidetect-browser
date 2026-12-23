@@ -23,6 +23,10 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Debug builds of the agent's request handler need more than a test thread's
+  # 2 MB: 0.10.10 overflowed it here. The release build has room to spare (the
+  # shipped agent ran every scenario with 512 KB).
+  RUST_MIN_STACK: 16777216
 
 jobs:
   # Two jobs rather than one, and the split is the point rather than a
