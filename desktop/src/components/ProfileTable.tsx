@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright 2026 Bogdan Shapovalov and the Fury authors
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { flag } from "../flag";
 import { useI18n } from "../i18n";
 import { Icon, IconButton } from "./Icon";
@@ -175,43 +175,86 @@ export function ProfileTable({
   // every 5-second poll. Below WINDOW_FROM rows nothing changes — a short
   // list is rendered whole, so it cannot jitter. Above it, only the rows in
   // view plus a buffer are rendered, with two spacer rows holding the scroll
-  // height. Row height is an estimate corrected from what is on screen;
-  // rows differ by a tags line or a stage pill, so the estimate is an
-  // average, and the buffer absorbs the difference.
+  // height.
+  //
+  // Rows differ in height by a tags line or a stage pill, so each row's own
+  // height is kept once it has been on screen, and a row not seen yet counts
+  // as the average of the first ones measured. That average is then left
+  // alone. It used to follow whatever was on screen, and the range followed
+  // it: rows of another height came into the range, moved the average, which
+  // moved the range back, until React stopped it with "Maximum update depth
+  // exceeded" and the window was gone (tester, 23.12.2026: a fast scroll).
+  // So measuring never sets state by itself; only `update` does, and it runs
+  // on a scroll, a resize or a change of the list, plus once more after that.
   const tableRef = useRef<HTMLTableElement>(null);
-  const [rowHeight, setRowHeight] = useState(58);
+  const heights = useRef(new Map<string, number>());
+  const estimate = useRef(0);
+  const again = useRef(false);
   const [range, setRange] = useState({ start: 0, end: WINDOW_FROM });
   const windowed = profiles.length > WINDOW_FROM;
-  useEffect(() => {
-    if (!windowed) return;
+  const heightOf = (p: Profile) => heights.current.get(p.id) ?? (estimate.current || ROW_HEIGHT);
+  const update = () => {
     const scroller = tableRef.current?.parentElement;
-    if (!scroller) return;
-    const update = () => {
-      const top = scroller.scrollTop;
-      const view = scroller.clientHeight || 600;
-      const start = Math.max(0, Math.floor(top / rowHeight) - BUFFER);
-      const end = Math.min(profiles.length, Math.ceil((top + view) / rowHeight) + BUFFER);
-      setRange((r) => (r.start === start && r.end === end ? r : { start, end }));
+    if (!windowed || !scroller) return;
+    let sum = 0;
+    let seen = 0;
+    tableRef.current!.querySelectorAll<HTMLTableRowElement>("tbody tr[data-row]").forEach((r) => {
+      const h = r.getBoundingClientRect().height;
+      if (h <= 0) return; // not laid out: the window is hidden
+      heights.current.set(r.dataset.row!, h);
+      sum += h;
+      seen++;
+    });
+    if (!estimate.current && seen > 0) estimate.current = sum / seen;
+
+    const top = scroller.scrollTop;
+    const bottom = top + (scroller.clientHeight || 600);
+    let first = 0;
+    let y = 0;
+    while (first < profiles.length - 1 && y + heightOf(profiles[first]) <= top) y += heightOf(profiles[first++]);
+    let last = first;
+    while (last < profiles.length && y < bottom) y += heightOf(profiles[last++]);
+    const start = Math.max(0, first - BUFFER);
+    const end = Math.min(profiles.length, last + BUFFER);
+    setRange((r) => (r.start === start && r.end === end ? r : { start, end }));
+  };
+  // The listeners outlive a render, the list does not.
+  const latest = useRef(update);
+  useLayoutEffect(() => {
+    latest.current = update;
+  });
+  useLayoutEffect(() => {
+    const scroller = tableRef.current?.parentElement;
+    if (!windowed || !scroller) return;
+    const run = () => {
+      again.current = true;
+      latest.current();
     };
-    update();
-    scroller.addEventListener("scroll", update, { passive: true });
-    const ro = new ResizeObserver(update);
+    run();
+    scroller.addEventListener("scroll", run, { passive: true });
+    let width = scroller.clientWidth;
+    const ro = new ResizeObserver(() => {
+      // Another width wraps the rows differently: what was measured is stale.
+      if (scroller.clientWidth !== width) {
+        width = scroller.clientWidth;
+        heights.current.clear();
+        estimate.current = 0;
+      }
+      run();
+    });
     ro.observe(scroller);
     return () => {
-      scroller.removeEventListener("scroll", update);
+      scroller.removeEventListener("scroll", run);
       ro.disconnect();
     };
-  }, [windowed, rowHeight, profiles.length]);
+  }, [windowed, profiles.length]);
+  // After a jump into rows never seen, the range was a guess. Now they are
+  // laid out, so it is corrected before they are painted. Once per scroll.
   useLayoutEffect(() => {
-    if (!windowed) return;
-    // Correct the estimate from the rows actually on screen.
-    const rows = tableRef.current?.querySelectorAll<HTMLTableRowElement>("tbody tr[data-row]");
-    if (!rows || rows.length === 0) return;
-    let sum = 0;
-    rows.forEach((r) => (sum += r.getBoundingClientRect().height));
-    const avg = sum / rows.length;
-    if (avg > 20 && Math.abs(avg - rowHeight) > 2) setRowHeight(avg);
-  });
+    if (!again.current) return;
+    again.current = false;
+    latest.current();
+  }, [range]);
 
   if (profiles.length === 0) {
     return <p className="empty pad">{t(loaded ? "row.emptyProject" : "ext.loading")}</p>;
@@ -223,6 +266,7 @@ export function ProfileTable({
   const stateLabels = [t("row.openHere"), t("row.idle")];
 
   const visible = windowed ? profiles.slice(range.start, range.end) : profiles;
+  const heightOfAll = (rows: Profile[]) => rows.reduce((sum, p) => sum + heightOf(p), 0);
   const columns = 6 + (showProject ? 1 : 0);
 
   return (
@@ -254,7 +298,7 @@ export function ProfileTable({
       </thead>
       <tbody>
         {windowed && range.start > 0 && (
-          <tr aria-hidden="true" style={{ height: range.start * rowHeight }}>
+          <tr aria-hidden="true" style={{ height: heightOfAll(profiles.slice(0, range.start)) }}>
             <td colSpan={columns} style={{ padding: 0, border: 0 }} />
           </tr>
         )}
@@ -294,7 +338,7 @@ export function ProfileTable({
           const verdictText = verdict.notes.map((n) => t(n.key, n.vars)).join(" · ");
 
           return (
-            <tr key={p.id} data-row className={selected.has(p.id) ? "picked" : undefined}>
+            <tr key={p.id} data-row={p.id} className={selected.has(p.id) ? "picked" : undefined}>
               <td className="checkCol">
                 <input
                   type="checkbox"
@@ -553,7 +597,7 @@ export function ProfileTable({
           );
         })}
         {windowed && range.end < profiles.length && (
-          <tr aria-hidden="true" style={{ height: (profiles.length - range.end) * rowHeight }}>
+          <tr aria-hidden="true" style={{ height: heightOfAll(profiles.slice(range.end)) }}>
             <td colSpan={columns} style={{ padding: 0, border: 0 }} />
           </tr>
         )}
@@ -564,6 +608,8 @@ export function ProfileTable({
 
 /** Lists longer than this are windowed; shorter ones are rendered whole. */
 const WINDOW_FROM = 150;
+/** A row's height before any row has been measured. */
+const ROW_HEIGHT = 58;
 /** Rows rendered beyond each edge of the viewport, so a wheel tick never
  *  reaches a blank row before the next range is set. */
 const BUFFER = 12;
