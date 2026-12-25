@@ -775,6 +775,9 @@ export interface Shell {
     total: number;
     installed: string | null;
     error: string | null;
+    /** The cause, when it is a proxy in an environment variable that does not
+     *  answer. No login in the address. */
+    dead_proxy?: { variable: string; address: string } | null;
   } | null;
   /** Whether the organisation key is remembered between launches. */
   remember_org_key: boolean;

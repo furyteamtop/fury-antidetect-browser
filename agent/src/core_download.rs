@@ -50,6 +50,9 @@ pub struct Progress {
     pub installed: Option<String>,
     /// Present with `running: false` means it failed, and this is why.
     pub error: Option<String>,
+    /// Beside `error` when the cause is a proxy in the environment that does
+    /// not answer, so the shell can say that in the operator's language.
+    pub dead_proxy: Option<crate::outbound::DeadProxy>,
 }
 
 pub type Shared = Arc<Mutex<Progress>>;
@@ -259,7 +262,11 @@ pub fn start(shared: Shared) {
         p.running = false;
         match result {
             Ok(path) => p.installed = Some(path.display().to_string()),
-            Err(e) => p.error = Some(format!("{e:#}")),
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "the core did not download");
+                p.dead_proxy = crate::outbound::dead_environment_proxy(&e);
+                p.error = Some(format!("{e:#}"));
+            }
         }
     });
 }

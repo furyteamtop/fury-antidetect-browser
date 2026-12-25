@@ -88,6 +88,7 @@ export const ja: Record<Key, string> = {
   "app.coreWhatOther": "Chrome は同じで、ブラウザに Fury の新しい変更が加わっています。",
   "app.coreDownloadingShort": "ダウンロード中",
   "app.coreStarting": "リリースページに取得するファイルを問い合わせています",
+  "app.coreProxyDead": "ブラウザをダウンロードできませんでした。プロキシ {address} が応答しません。このプロキシは環境変数 {name} に設定されており、VPN やほかのプログラムが残したものであることがよくあります。不要であれば変数を削除し、パソコンを再起動してから、もう一度ボタンを押してください。",
   "app.coreDownloading": "ブラウザをダウンロード中: {done} / {total} MB",
   "app.staleCoreVar": "ブラウザは動作していますが、FURY_CORE が存在しない場所を指しています。",
   "bar.newProfile": "新規プロファイル",

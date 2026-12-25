@@ -88,6 +88,7 @@ export const vi: Record<Key, string> = {
   "app.coreWhatOther": "Vẫn là Chrome đó, kèm các thay đổi mới hơn của Fury trong trình duyệt.",
   "app.coreDownloadingShort": "Đang tải",
   "app.coreStarting": "Đang hỏi trang phát hành xem cần tải tệp nào",
+  "app.coreProxyDead": "Trình duyệt chưa tải xuống được: proxy {address} không phản hồi. Proxy này được đặt trong biến môi trường {name}, thường do VPN hoặc chương trình khác để lại. Nếu không cần, hãy xóa biến đó, khởi động lại máy tính rồi bấm nút lần nữa.",
   "app.coreDownloading": "Đang tải trình duyệt: {done} trên {total} MB",
   "app.staleCoreVar": "Trình duyệt vẫn hoạt động — nhưng FURY_CORE đang trỏ tới nơi không còn tồn tại.",
   "bar.newProfile": "Hồ sơ mới",

@@ -88,6 +88,7 @@ export const pl: Record<Key, string> = {
   "app.coreWhatOther": "Ten sam Chrome z nowszymi zmianami Fury w przeglądarce.",
   "app.coreDownloadingShort": "Pobieranie",
   "app.coreStarting": "Sprawdzanie na stronie wydań, który plik pobrać",
+  "app.coreProxyDead": "Przeglądarka nie została pobrana: proxy {address} nie odpowiada. Jest ustawione w zmiennej środowiskowej {name}, którą często zostawia VPN lub inny program. Jeśli go nie potrzebujesz, usuń zmienną, uruchom ponownie komputer i jeszcze raz naciśnij przycisk.",
   "app.coreDownloading": "Pobieranie przeglądarki: {done} z {total} MB",
   "app.staleCoreVar": "Przeglądarka działa, ale FURY_CORE wskazuje na coś, czego już nie ma.",
   "bar.newProfile": "Nowy profil",

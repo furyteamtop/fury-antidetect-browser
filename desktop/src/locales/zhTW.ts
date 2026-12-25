@@ -87,6 +87,7 @@ export const zhTW: Record<Key, string> = {
   "app.coreWhatOther": "Chrome 版本相同，包含 Fury 對瀏覽器的最新修改。",
   "app.coreDownloadingShort": "下載中",
   "app.coreStarting": "正在向發行頁面查詢要下載的檔案",
+  "app.coreProxyDead": "瀏覽器核心未能下載：代理 {address} 沒有回應。它設定在環境變數 {name} 中，通常是 VPN 或其他程式遺留的。如果不需要這個代理，請刪除該變數，重新啟動電腦，然後再次按下按鈕。",
   "app.coreDownloading": "正在下載瀏覽器核心：{done} / {total} MB",
   "app.staleCoreVar": "瀏覽器可以正常運作——但 FURY_CORE 指向的項目已不存在。",
   "bar.newProfile": "新增環境",

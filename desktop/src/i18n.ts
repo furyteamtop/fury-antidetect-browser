@@ -147,6 +147,7 @@ const en = {
   "app.coreWhatOther": "Same Chrome, with newer Fury changes to the browser.",
   "app.coreDownloadingShort": "Downloading",
   "app.coreStarting": "Asking the releases page which file to fetch",
+  "app.coreProxyDead": "The browser did not download: the proxy {address} does not answer. It is set in the environment variable {name}, often left behind by a VPN or another program. If you do not need it, delete the variable, restart the computer and press the button again.",
   "app.coreDownloading": "Downloading the browser: {done} of {total} MB",
   "app.staleCoreVar": "The browser is working — but FURY_CORE points at something that is gone.",
 
@@ -1796,6 +1797,7 @@ const ru: Record<Key, string> = {
   "app.coreWhatOther": "Chrome тот же, но в новой сборке есть более свежие правки Fury.",
   "app.coreDownloadingShort": "Качается",
   "app.coreStarting": "Спрашиваем страницу релизов, какой файл нужен",
+  "app.coreProxyDead": "Браузер не скачался: прокси {address} не отвечает. Он задан в переменной среды {name}, её часто оставляет VPN или другая программа. Если этот прокси не нужен, удалите переменную, перезагрузите компьютер и нажмите кнопку ещё раз.",
   "app.coreDownloading": "Скачивается браузер: {done} из {total} МБ",
   "app.staleCoreVar": "Браузер работает, но FURY_CORE указывает на то, чего больше нет.",
 
@@ -3391,6 +3393,7 @@ const zh: Record<Key, string> = {
   "app.coreWhat0412": "新内核在 fingerprint.com 等检测工具看来更像普通 Chrome：文字尺寸不再带有暴露伪装的小数，提供 Chrome 自带的 Google 语音，WebGL 也按 Chrome 的顺序列出扩展。",
   "app.coreDownloadingShort": "下载中",
   "app.coreStarting": "正在从发布页查询要下载的文件",
+  "app.coreProxyDead": "浏览器内核未能下载：代理 {address} 没有响应。它设置在环境变量 {name} 中，通常是 VPN 或其他程序遗留的。如果不需要这个代理，请删除该变量，重启电脑，然后再次点击按钮。",
   "app.coreDownloading": "正在下载浏览器内核：{done} / {total} MB",
   "app.staleCoreVar": "浏览器可以正常使用——但 FURY_CORE 指向的文件已不存在。",
   "bar.newProfile": "新建环境",

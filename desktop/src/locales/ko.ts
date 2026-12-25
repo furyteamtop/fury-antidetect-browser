@@ -88,6 +88,7 @@ export const ko: Record<Key, string> = {
   "app.coreWhatOther": "같은 Chrome에 최신 Fury 브라우저 변경 사항이 적용되었습니다.",
   "app.coreDownloadingShort": "다운로드 중",
   "app.coreStarting": "릴리스 페이지에서 받을 파일을 확인하는 중",
+  "app.coreProxyDead": "브라우저를 내려받지 못했습니다. 프록시 {address}가 응답하지 않습니다. 이 프록시는 환경 변수 {name}에 설정되어 있으며, VPN이나 다른 프로그램이 남긴 경우가 많습니다. 필요하지 않다면 변수를 삭제하고 컴퓨터를 다시 시작한 뒤 버튼을 다시 누르세요.",
   "app.coreDownloading": "브라우저 다운로드 중: {done} / {total}MB",
   "app.staleCoreVar": "브라우저는 작동하지만 FURY_CORE가 존재하지 않는 대상을 가리키고 있습니다.",
   "bar.newProfile": "새 프로필",

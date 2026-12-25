@@ -88,6 +88,7 @@ export const pt: Record<Key, string> = {
   "app.coreWhatOther": "O mesmo Chrome, com mudanças mais recentes do Fury no navegador.",
   "app.coreDownloadingShort": "Baixando",
   "app.coreStarting": "Consultando a página de versões para saber qual arquivo baixar",
+  "app.coreProxyDead": "O navegador não foi baixado: o proxy {address} não responde. Ele está definido na variável de ambiente {name}, muitas vezes deixada por uma VPN ou outro programa. Se você não precisa dele, exclua a variável, reinicie o computador e clique no botão novamente.",
   "app.coreDownloading": "Baixando o navegador: {done} de {total} MB",
   "app.staleCoreVar": "O navegador está funcionando, mas FURY_CORE aponta para algo que não existe mais.",
   "bar.newProfile": "Novo perfil",

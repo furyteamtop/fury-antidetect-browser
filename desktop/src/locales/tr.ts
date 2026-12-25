@@ -88,6 +88,7 @@ export const tr: Record<Key, string> = {
   "app.coreWhatOther": "Aynı Chrome, tarayıcıya yapılmış daha yeni Fury değişiklikleriyle.",
   "app.coreDownloadingShort": "İndiriliyor",
   "app.coreStarting": "Hangi dosyanın indirileceği sürümler sayfasına soruluyor",
+  "app.coreProxyDead": "Tarayıcı indirilemedi: {address} proxy'si yanıt vermiyor. Bu proxy, çoğu zaman bir VPN'in veya başka bir programın bıraktığı {name} ortam değişkeninde ayarlı. İhtiyacınız yoksa değişkeni silin, bilgisayarı yeniden başlatın ve düğmeye tekrar basın.",
   "app.coreDownloading": "Tarayıcı indiriliyor: {done} / {total} MB",
   "app.staleCoreVar": "Tarayıcı çalışıyor, ancak FURY_CORE artık var olmayan bir yeri gösteriyor.",
   "bar.newProfile": "Yeni profil",

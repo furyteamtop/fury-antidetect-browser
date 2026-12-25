@@ -88,6 +88,7 @@ export const ar: Record<Key, string> = {
   "app.coreWhatOther": "Chrome نفسه، مع تغييرات أحدث من Fury على المتصفح.",
   "app.coreDownloadingShort": "جارٍ التنزيل",
   "app.coreStarting": "جارٍ سؤال صفحة الإصدارات عن الملف المطلوب",
+  "app.coreProxyDead": "لم يُنزَّل المتصفح: الوكيل {address} لا يستجيب. وهو محدد في متغير البيئة {name}، وغالبًا ما يتركه VPN أو برنامج آخر. إذا لم تكن بحاجة إليه، فاحذف المتغير وأعد تشغيل الكمبيوتر ثم اضغط الزر مرة أخرى.",
   "app.coreDownloading": "جارٍ تنزيل المتصفح: {done} من {total} ميغابايت",
   "app.staleCoreVar": "المتصفح يعمل، لكن FURY_CORE يشير إلى شيء لم يعد موجودًا.",
   "bar.newProfile": "ملف شخصي جديد",

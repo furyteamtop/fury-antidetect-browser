@@ -1013,6 +1013,9 @@ export function App() {
 
   // Read once per render rather than reached for in three places in the JSX.
   const dl = shell?.core_download ?? null;
+  const dlError = dl?.dead_proxy
+    ? t("app.coreProxyDead", { name: dl.dead_proxy.variable, address: dl.dead_proxy.address })
+    : dl?.error;
 
   return (
     <div className="app">
@@ -1357,7 +1360,7 @@ export function App() {
                         total: Math.round(dl.total / 1e6).toString(),
                       })
                     : t("app.coreStarting")
-                  : (dl?.error ??
+                  : (dlError ??
                     (shell.core_outdated ? t("app.coreOutdatedHow") : null) ??
                     shell.core_problem ??
                     t("app.noCoreHow"))}
@@ -1532,7 +1535,7 @@ export function App() {
                         total: Math.round(dl.total / 1e6).toString(),
                       })
                     : t("app.coreStarting")
-                  : (dl?.error ?? t("app.coreStaleHow", { what: t(coreWhat(shell.core_stale.need)) }))}
+                  : (dlError ?? t("app.coreStaleHow", { what: t(coreWhat(shell.core_stale.need)) }))}
               </div>
               {dl?.running && dl.total > 0 && (
                 <progress

@@ -88,6 +88,7 @@ export const id: Record<Key, string> = {
   "app.coreWhatOther": "Chrome yang sama, dengan perubahan Fury yang lebih baru pada browser.",
   "app.coreDownloadingShort": "Mengunduh",
   "app.coreStarting": "Menanyakan halaman rilis file mana yang akan diunduh",
+  "app.coreProxyDead": "Browser tidak terunduh: proxy {address} tidak merespons. Proxy ini diatur di variabel lingkungan {name}, yang sering ditinggalkan oleh VPN atau program lain. Jika tidak diperlukan, hapus variabel itu, mulai ulang komputer, lalu tekan tombolnya lagi.",
   "app.coreDownloading": "Mengunduh browser: {done} dari {total} MB",
   "app.staleCoreVar": "Browser berfungsi — tetapi FURY_CORE menunjuk ke sesuatu yang sudah tidak ada.",
   "bar.newProfile": "Profil baru",
