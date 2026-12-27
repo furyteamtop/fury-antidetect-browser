@@ -86,12 +86,11 @@ Ask it at any time what is installed:
 Open Fury from Applications. There is no account, no sign-up and no server: it
 starts working immediately, and everything stays on this machine.
 
-Team features — shared profiles, a shared proxy pool, per-project access — are
-in **Settings → Team server**, which is also where you create an account and
-where the instructions for running your own server are. The sign-up screen
-comes with the project's open server already filled in; a team with a server of
-its own replaces the address. That is a decision you can make
-later, or never.
+Team features — shared profiles, a shared proxy pool, per-project access — need
+a server of your own: [docs/13](13-self-hosting.md). Its address goes into
+**Settings → Team server**, in place of the one filled in there, which is our
+old server and takes no new teams. That is a decision you can make later, or
+never.
 
 ### Verifying what you downloaded
 

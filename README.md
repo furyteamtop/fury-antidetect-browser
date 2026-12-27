@@ -86,13 +86,12 @@ build and verify**, **a team** with roles, locks and an audit trail, and **a
 server you run yourself** that cannot read your bundles
 ([docs/08](docs/08-competitors.md)).
 
-## Three ways to run it
+## Two ways to run it
 
 | | What you host | For |
 |---|---|---|
 | **Solo** | nothing | one person, own profiles |
 | **Team, self-hosted** | one binary + PostgreSQL | an agency or a team |
-| **Team, hosted for you** | nothing | people who do not want to run servers |
 
 **Solo is the default.** No account, no registration, no database. Profiles and
 proxies live on your machine. Everything that makes this an anti-detect browser
@@ -102,14 +101,10 @@ works here in full — the team layer adds nothing to the fingerprint.
 access grants, a distributed lock. One binary and Postgres on any VPS —
 [docs/13](docs/13-self-hosting.md).
 
-**Hosted** exists, and it opened only once the condition it was gated behind
-was met: bundles are encrypted on the operator's machine, so the server holds
-data it cannot itself read. The address is prefilled on the sign-up screen
-(`srv.furybrowser.dev`, [desktop/src/defaults.ts](desktop/src/defaults.ts))
-and is editable — a team with its own server clears it and types theirs. It
-runs with open sign-up, every registration is its own organisation, and it is
-still somebody else's machine: [docs/13](docs/13-self-hosting.md) is one
-command if you would rather that not be true.
+There is no server of ours to join. The one we ran is closing: new teams can no
+longer be created there, and on 15 January 2027 access ends for the outside
+teams already on it. If yours is one of them, take the profiles before that
+day: select them, press **Move to…** and choose **This machine, no folder**.
 
 ## What works today
 

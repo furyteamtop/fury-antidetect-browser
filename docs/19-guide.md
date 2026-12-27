@@ -23,11 +23,15 @@ left, next to the computer's name, leads there too.
 
 | What to press there | When | Then |
 |---|---|---|
-| **Connect** (`srv.furybrowser.dev` is filled in) | You already have an account | Email and password |
-| **Create an account**, under the field after "No account yet?" | You are starting a team on our server | Email, password and a team name. You become its owner |
+| **Connect**, after typing your team's server address | You already have an account | Email and password |
+| **Create an account**, under the field after "No account yet?" | You are starting a team, on a server with open sign-up | Email, password and a team name. You become its owner |
 | **I have an invitation**, next to it | A colleague invited you and sent a code | The code and your own password. Then wait for an owner or admin to let you in |
 
-If your team runs its own server, type its address in the field instead of ours.
+A team needs a server of its own: [how to set one up](14-team-server.md). Type
+its address in place of the one filled in, which is our old server. It takes no
+new teams, and on 15 January 2027 it closes to the outside teams still on it.
+If yours is there, move the profiles to your computer before that day: select
+them, **Move to…**, **This machine, no folder**.
 
 All of it is free, alone or as a team.
 
@@ -251,9 +255,9 @@ Details in [14, section 5a](14-team-server.md).
 
 ### Your own server
 
-To keep the team's data off our server, run your own: one server and a
-PostgreSQL database, step by step in [14](14-team-server.md). Profile data is
-encrypted on your machines; the server, ours or yours, cannot read it.
+A team works on a server you run: one machine and a PostgreSQL database, step
+by step in [14](14-team-server.md). Profile data is
+encrypted on your machines; the server cannot read it.
 
 ## 5. Updating
 
