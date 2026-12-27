@@ -411,6 +411,79 @@ async function setup() {
   };
 }
 
+// A profile with extensions, handed between two computers (0.10.13).
+//
+// A team's report, 27.12.2026: the bundle grew at every change of computer,
+// because unpacking never removed what the other side had deleted, and an
+// extension removed on one computer came back from the other.
+async function extensionsTravel(t0) {
+  const made = await api("POST", `/v1/projects/${t0.projectId}/profiles`, t0.tokens.A, {
+    name: "e2e with extensions", persona_id: PERSONA, fp_seed: "0123456789abcdef",
+    timezone: "Europe/Berlin", languages: ["en-US", "en"], proxy_id: t0.proxyServerId,
+  });
+  const t = { ...t0, profileId: made.id };
+  const dir = (m, ...rest) => path.join(MACHINES[m].home, "profiles", t.profileId, ...rest);
+  // A worker big enough to be seen in a size, incompressible as a wallet's is not.
+  const bulk = crypto.randomBytes(1 << 20).toString("base64");
+  const add = async (m, name) => (await ipc(m, "extensions.install", {
+    profile_id: t.profileId,
+    files: Object.entries({
+      "manifest.json": JSON.stringify({ manifest_version: 3, name, version: "1.0", permissions: ["storage"], background: { service_worker: "sw.js" } }),
+      "sw.js": `const bulk = "${bulk}";
+        chrome.runtime.onInstalled.addListener(async () => {
+          const { runs = 0 } = await chrome.storage.local.get("runs");
+          await chrome.storage.local.set({ runs: runs + 1 });
+        });`,
+    }).map(([p, body]) => ({ path: p, b64: Buffer.from(body).toString("base64") })),
+  })).id;
+  const scripts = (m) => {
+    let n = 0, size = 0;
+    const at = dir(m, "Default", "Service Worker", "ScriptCache");
+    for (const e of fs.existsSync(at) ? fs.readdirSync(at) : []) {
+      const s = fs.statSync(path.join(at, e));
+      if (s.isFile() && s.size > 1 << 20) { n++; size += s.size; }
+    }
+    return { n, size };
+  };
+  const session = async (m) => {
+    const run = await launch(t, m);
+    await sleep(4000);
+    const { targetInfos } = await run.cdp.send("Target.getTargets");
+    const running = new Set(targetInfos.map((x) => /^chrome-extension:\/\/([a-p]{32})\//.exec(x.url)?.[1]).filter(Boolean));
+    const c = await close(t, run, "agent");
+    claim(c.uploaded, `${m}'s session went up`);
+    return { running, pulled: run.pulled };
+  };
+
+  const one = await add("A", "e2e one");
+  const sizes = [];
+  for (const m of ["A", "B", "A", "B", "A", "B", "A"]) {
+    const { running } = await session(m);
+    if (!running.has(one)) claim(false, `the extension runs on ${m}`);
+    const s = scripts(m);
+    sizes.push(storedBytes(t));
+    step({ step: `${m} opened and closed`, script_copies: s.n, scripts: mb(s.size), stored: mb(storedBytes(t)) });
+  }
+  claim(sizes.at(-1) < sizes[1] * 1.3, `the bundle does not grow with every handover (${sizes.map(mb).join(", ")})`);
+
+  // B holds the version before A's last. Adds one here while closed; A moves on.
+  const two = await add("B", "e2e two");
+  await session("A");
+  const b = await session("B");
+  claim(/pulled bundle/.test(b.pulled), "B unpacked a newer version over its copy");
+  claim(fs.existsSync(dir("B", "Fury Extensions", two)) && b.running.has(two), "an extension added on B before that is kept, and runs");
+  const a = await session("A");
+  claim(a.running.has(one) && a.running.has(two), "and reaches A with the next close");
+
+  await ipc("A", "extensions.remove", { profile_id: t.profileId, id: one });
+  await session("A");
+  const after = await session("B");
+  claim(!after.running.has(one) && !fs.existsSync(dir("B", "Fury Extensions", one)), "an extension removed on A is gone from B");
+  claim(after.running.has(two), "and the other one still runs there");
+  await session("A");
+  claim(!fs.existsSync(dir("A", "Fury Extensions", one)), "and it does not come back to A");
+}
+
 const report = [];
 const step = (row) => {
   report.push(row);
@@ -422,6 +495,13 @@ async function main() {
   const proxy = await startProxy();
   t.proxyPort = proxy.address().port;
   console.log(`profile ${t.profileId}, persona ${PERSONA}\n`);
+
+  if (process.env.FURY_E2E_ONLY === "extensions") {
+    await extensionsTravel(t);
+    console.log(`\n${failed === 0 ? "PASS" : "FAIL"} -- ${passed} ok, ${failed} false`);
+    process.exitCode = failed === 0 ? 0 : 1;
+    return;
+  }
 
   console.log("== 1. A opens it for the first time, does some work, closes it with the agent");
   let a = await launch(t, "A");
@@ -619,7 +699,10 @@ async function main() {
     claim(listed?.may_change === true, "its author, an owner, may change it");
   }
 
-  console.log("\n== 11. A moves the team profile to itself: same machine, same session, out of the team");
+  console.log("\n== 11. Extensions between two computers: no growth, no return, nothing lost");
+  await extensionsTravel(t);
+
+  console.log("\n== 12. A moves the team profile to itself: same machine, same session, out of the team");
   {
     // What commands.rs::take_profile does (13.12.2026): the team's lock, the
     // agent's profile.takeFromTeam with the record the window builds from the

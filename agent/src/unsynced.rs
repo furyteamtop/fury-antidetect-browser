@@ -76,6 +76,7 @@ pub fn clear(profile_id: &str) {
 pub fn forget(profile_id: &str) {
     clear(profile_id);
     let _ = std::fs::remove_file(held_path(profile_id));
+    let _ = std::fs::remove_file(extensions_path(profile_id));
 }
 
 /// Move the local copy out of the way, keeping it. Returns where it went.
@@ -85,6 +86,7 @@ pub fn set_aside(profile_id: &str) -> anyhow::Result<PathBuf> {
     std::fs::rename(&dir, &aside)?;
     clear(profile_id);
     let _ = std::fs::remove_file(held_path(profile_id));
+    let _ = std::fs::remove_file(extensions_path(profile_id));
     Ok(aside)
 }
 
@@ -116,6 +118,41 @@ pub fn held(profile_id: &str) -> Option<i32> {
 pub fn record_held(profile_id: &str, version: i32) {
     if let Err(e) = std::fs::write(held_path(profile_id), version.to_string()) {
         tracing::warn!(profile = %profile_id, error = %e, "could not record which version is here");
+    }
+}
+
+// And which extensions that copy had. An extension can be added to a closed
+// team profile, and until the next close it exists only on this machine; one a
+// colleague removed is also here and not in their bundle. This list is what
+// tells the two apart when a newer bundle is unpacked (bundle::unpack_over).
+
+fn extensions_path(profile_id: &str) -> PathBuf {
+    crate::paths::profile_dir(profile_id).with_extension("extensions.json")
+}
+
+/// The extension directories in this machine's copy of the profile.
+pub fn extensions_here(profile_id: &str) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(crate::paths::extensions_dir(profile_id)) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// The extensions the profile had when it last matched the server, or `None`
+/// when that was never recorded.
+pub fn synced_extensions(profile_id: &str) -> Option<Vec<String>> {
+    serde_json::from_slice(&std::fs::read(extensions_path(profile_id)).ok()?).ok()
+}
+
+pub fn record_synced_extensions(profile_id: &str, names: &[String]) {
+    let written = serde_json::to_vec(names).map_err(std::io::Error::from).and_then(|b| std::fs::write(extensions_path(profile_id), b));
+    if let Err(e) = written {
+        // No list is safe, an old one is not: it could name an extension that
+        // has been removed and added again here since.
+        let _ = std::fs::remove_file(extensions_path(profile_id));
+        tracing::warn!(profile = %profile_id, error = %e, "could not record which extensions the server has");
     }
 }
 

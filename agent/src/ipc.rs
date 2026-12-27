@@ -4036,13 +4036,21 @@ impl Agent {
                                 );
                             }
                             let unpack_started = std::time::Instant::now();
-                            let files = crate::bundle::unpack(&bytes, &wrapped, &sealer, &dir)?;
+                            let done = crate::bundle::unpack_over(
+                                &bytes,
+                                &wrapped,
+                                &sealer,
+                                &dir,
+                                crate::unsynced::synced_extensions(&profile.id).as_deref(),
+                            )?;
                             crate::unsynced::record_held(&profile.id, version);
+                            crate::unsynced::record_synced_extensions(&profile.id, &done.extensions);
                             tracing::info!(
                                 profile = %profile.name,
                                 version,
                                 bytes = size,
-                                files,
+                                files = done.written,
+                                removed = done.removed,
                                 fetch_ms,
                                 unpack_ms = unpack_started.elapsed().as_millis() as u64,
                                 "pulled bundle"
@@ -4304,6 +4312,9 @@ impl Agent {
             // closing a team profile slow, 01.10.2026, and the log had nothing
             // to say about it: the pull was measured, the push never was.
             let pack_started = std::time::Instant::now();
+            // Listed before packing: one added while the upload runs is then
+            // taken for this machine's own, which it is.
+            let extensions = crate::unsynced::extensions_here(profile_id);
             let pushed_result = match crate::bundle::pack(&paths::profile_dir(profile_id), &sealer) {
                 Ok(sealed) => {
                     let pack_ms = pack_started.elapsed().as_millis() as u64;
@@ -4354,6 +4365,7 @@ impl Agent {
                 Ok(version) => {
                     crate::unsynced::clear(profile_id);
                     crate::unsynced::record_held(profile_id, *version);
+                    crate::unsynced::record_synced_extensions(profile_id, &extensions);
                 }
                 Err(_) => crate::unsynced::mark(profile_id, base),
             }

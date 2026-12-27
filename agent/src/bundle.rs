@@ -223,6 +223,11 @@ const SKIP_COMPONENTS: &[&str] = &[
     // licensed binary from this machine's Chrome, which must not travel to
     // the server or to a teammate. Their agent puts their own copy in.
     "WidevineCdm",
+    // The browser's crash reports. Written on one machine about that machine,
+    // and of no use on another. On Windows a profile was adding about 2 MB of
+    // them per launch (a team's report, 27.12.2026), and every computer's
+    // reports travelled to all the others.
+    "Crashpad",
 ];
 
 /// Caches. Not account state, and not worth carrying between machines.
@@ -377,12 +382,131 @@ pub fn pack_with(profile_dir: &Path, sealer: &Sealer<'_>, swaps: &[Swap]) -> any
     })
 }
 
+/// Unpack a bundle into a directory that has nothing of this profile's yet.
 pub fn unpack(
     sealed: &[u8],
     wrapped_key: &str,
     sealer: &Sealer<'_>,
     dest: &Path,
 ) -> anyhow::Result<usize> {
+    let tar_bytes = open_sealed(sealed, wrapped_key, sealer)?;
+    file_paths(&tar_bytes)?;
+    write_files(&tar_bytes, dest)
+}
+
+/// What [`unpack_over`] did.
+#[derive(Debug)]
+pub struct Replaced {
+    pub written: usize,
+    /// Files of the older copy that the bundle no longer has.
+    pub removed: usize,
+    /// The extension directories the bundle carries (paths::EXTENSIONS_DIR).
+    pub extensions: Vec<String>,
+}
+
+/// Unpack a bundle over this machine's older copy of the same profile, and
+/// leave what the bundle holds rather than the two mixed.
+///
+/// Unpacking used to write over the old directory and remove nothing, so every
+/// file a colleague's browser had deleted came back here and went up again with
+/// the next close. A team reported on 27.12.2026 that their bundle went from 53
+/// to 190 MB in five days of handing one profile between two computers, most of
+/// it old copies of extension scripts in `Service Worker/ScriptCache`, and that
+/// an extension removed on one computer returned from the other.
+///
+/// Three things stay although the bundle lacks them:
+///
+/// - what never travels (`stays_behind`): caches, components, locks;
+/// - an extension added to the closed profile on this machine, which nobody
+///   else has seen yet. `synced_extensions` tells it from one a colleague
+///   removed: only a directory that was in the profile when it last matched
+///   the server is taken away. `None` means that was never recorded (a copy
+///   from 0.10.12 or older), and then every extension stays;
+/// - everything, when the bundle has no files at all. That is not a state a
+///   used profile gets into, and emptying one on its word is not worth it.
+///
+/// The old files go before the new ones are written, not after: where names
+/// differ only in case, writing `readme` lands in the existing `README`, and a
+/// clean-up afterwards would delete the file just written. The bundle is
+/// decrypted, unpacked and checked in memory before anything is touched.
+pub fn unpack_over(
+    sealed: &[u8],
+    wrapped_key: &str,
+    sealer: &Sealer<'_>,
+    dest: &Path,
+    synced_extensions: Option<&[String]>,
+) -> anyhow::Result<Replaced> {
+    let tar_bytes = open_sealed(sealed, wrapped_key, sealer)?;
+    let keep = file_paths(&tar_bytes)?;
+    let mut extensions: Vec<String> = keep.iter().filter_map(|p| extension_of(p)).collect();
+    extensions.sort();
+    extensions.dedup();
+    let mut removed = 0;
+    if !keep.is_empty() && dest.is_dir() {
+        let added_here = |name: &str| {
+            !extensions.iter().any(|e| e == name)
+                && !synced_extensions.is_some_and(|s| s.iter().any(|e| e == name))
+        };
+        remove_absent(dest, dest, &keep, &added_here, &mut removed);
+    }
+    let written = write_files(&tar_bytes, dest)?;
+    Ok(Replaced { written, removed, extensions })
+}
+
+/// `Fury Extensions/<name>/...` -> `<name>`.
+fn extension_of(rel: &Path) -> Option<String> {
+    let mut parts = rel.components();
+    if parts.next()?.as_os_str() != crate::paths::EXTENSIONS_DIR {
+        return None;
+    }
+    let name = parts.next()?.as_os_str().to_string_lossy().into_owned();
+    // A file lying directly in the directory is not an extension.
+    parts.next().map(|_| name)
+}
+
+/// Remove the files under `dir` that are not in `keep`, and directories left
+/// empty by that. A file that will not go is said and left: a stale file is
+/// what every launch had until now, and no reason not to open the profile.
+fn remove_absent(
+    root: &Path,
+    dir: &Path,
+    keep: &std::collections::HashSet<std::path::PathBuf>,
+    added_here: &dyn Fn(&str) -> bool,
+    removed: &mut usize,
+) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            tracing::warn!(error = %e, dir = %dir.display(), "could not look for files the bundle no longer has");
+            return;
+        }
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if stays_behind(&name.to_string_lossy(), dir == root) {
+            continue;
+        }
+        let path = entry.path();
+        // Of the entry itself: a link is neither followed nor removed.
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_dir() {
+            if dir == root.join(crate::paths::EXTENSIONS_DIR) && added_here(&name.to_string_lossy()) {
+                continue;
+            }
+            remove_absent(root, &path, keep, added_here, removed);
+            // Only when nothing is left in it.
+            let _ = std::fs::remove_dir(&path);
+        } else if kind.is_file() && !path.strip_prefix(root).is_ok_and(|rel| keep.contains(rel)) {
+            match std::fs::remove_file(&path) {
+                Ok(()) => *removed += 1,
+                Err(e) => tracing::warn!(error = %e, file = %path.display(), "could not remove a file the bundle no longer has"),
+            }
+        }
+    }
+}
+
+/// Check a bundle, decrypt it and return the tar inside.
+fn open_sealed(sealed: &[u8], wrapped_key: &str, sealer: &Sealer<'_>) -> anyhow::Result<Vec<u8>> {
     if sealed.len() < MAGIC.len() + NONCE_LEN || &sealed[..MAGIC.len()] != MAGIC {
         anyhow::bail!("this is not a Fury bundle");
     }
@@ -402,11 +526,15 @@ pub fn unpack(
     let mut gz = flate2::read::GzDecoder::new(compressed.as_slice());
     let mut tar_bytes = Vec::new();
     gz.read_to_end(&mut tar_bytes)?;
+    Ok(tar_bytes)
+}
 
-    std::fs::create_dir_all(dest)?;
-    let mut written = 0usize;
-    for entry in tar::Archive::new(tar_bytes.as_slice()).entries()? {
-        let mut entry = entry?;
+/// The files in the archive, relative to the profile. An error if one of them
+/// would land outside it, before anything is written.
+fn file_paths(tar_bytes: &[u8]) -> anyhow::Result<std::collections::HashSet<std::path::PathBuf>> {
+    let mut out = std::collections::HashSet::new();
+    for entry in tar::Archive::new(tar_bytes).entries()? {
+        let entry = entry?;
         let path = entry.path()?.to_path_buf();
         // A crafted archive with ../.. is the classic way to write outside the
         // destination, and a bundle is exactly the kind of thing that arrives
@@ -414,10 +542,25 @@ pub fn unpack(
         if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
             anyhow::bail!("the bundle contains a path that escapes its directory");
         }
+        if entry.header().entry_type().is_file() {
+            // Rebuilt from its parts, so it compares equal to a path walked on
+            // this system whichever way the packing one wrote its slashes.
+            out.insert(path.components().collect());
+        }
+    }
+    Ok(out)
+}
+
+/// Write the archive's files. `file_paths` has already refused a bad one.
+fn write_files(tar_bytes: &[u8], dest: &Path) -> anyhow::Result<usize> {
+    std::fs::create_dir_all(dest)?;
+    let mut written = 0usize;
+    for entry in tar::Archive::new(tar_bytes).entries()? {
+        let mut entry = entry?;
         if !entry.header().entry_type().is_file() {
             continue;
         }
-        let target = dest.join(&path);
+        let target = dest.join(entry.path()?);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -527,6 +670,109 @@ mod tests {
             1
         );
         assert_eq!(std::fs::read(dest.join("Default/Cookies")).unwrap(), b"warm-account");
+    }
+
+    fn put(root: &Path, files: &[(&str, &str)]) {
+        for (rel, body) in files {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, body).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_newer_bundle_replaces_the_older_copy_instead_of_mixing_with_it() {
+        let sealer = || Sealer::Shared { key: [7u8; 32], vault: None };
+        let theirs = dir("over-src");
+        put(&theirs, &[
+            ("Default/Cookies", "new"),
+            ("Default/Service Worker/ScriptCache/b_0", "current script"),
+            ("Fury Extensions/kept/manifest.json", "v2"),
+            ("Crashpad/reports/theirs.dmp", "a crash"),
+        ]);
+        let sealed = pack(&theirs, &sealer()).unwrap();
+
+        let here = dir("over-dest");
+        put(&here, &[
+            ("Default/Cookies", "old"),
+            ("Default/Service Worker/ScriptCache/a_0", "old script"),
+            ("Default/Gone/only.ldb", "x"),
+            ("Default/Cache/data_0", "a cache stays"),
+            ("WidevineCdm/manifest.json", "this machine's"),
+            ("Crashpad/reports/ours.dmp", "stays here"),
+            ("Fury Extensions/kept/manifest.json", "v1"),
+            ("Fury Extensions/kept/dropped-in-v2.js", "x"),
+            ("Fury Extensions/removed/manifest.json", "a colleague removed it"),
+            ("Fury Extensions/added/manifest.json", "added here, never sent"),
+        ]);
+        let synced = ["kept".to_string(), "removed".to_string()];
+        let done = unpack_over(&sealed.bytes, &sealed.wrapped_key, &sealer(), &here, Some(&synced)).unwrap();
+
+        assert_eq!((done.written, done.removed), (3, 4));
+        assert_eq!(done.extensions, ["kept"]);
+        assert_eq!(std::fs::read(here.join("Default/Cookies")).unwrap(), b"new");
+        assert_eq!(std::fs::read(here.join("Fury Extensions/kept/manifest.json")).unwrap(), b"v2");
+        for gone in [
+            "Default/Service Worker/ScriptCache/a_0",
+            "Default/Gone",
+            "Fury Extensions/kept/dropped-in-v2.js",
+            "Fury Extensions/removed",
+            "Crashpad/reports/theirs.dmp",
+        ] {
+            assert!(!here.join(gone).exists(), "{gone} is still here");
+        }
+        for stays in [
+            "Default/Service Worker/ScriptCache/b_0",
+            "Default/Cache/data_0",
+            "WidevineCdm/manifest.json",
+            "Crashpad/reports/ours.dmp",
+            "Fury Extensions/added/manifest.json",
+        ] {
+            assert!(here.join(stays).exists(), "{stays} is gone");
+        }
+    }
+
+    #[test]
+    fn without_a_record_no_extension_is_taken_away() {
+        let sealer = || Sealer::Shared { key: [7u8; 32], vault: None };
+        let theirs = dir("norec-src");
+        put(&theirs, &[("Default/Cookies", "new")]);
+        let sealed = pack(&theirs, &sealer()).unwrap();
+        let here = dir("norec-dest");
+        put(&here, &[("Fury Extensions/some/manifest.json", "x"), ("Default/stale", "x")]);
+        unpack_over(&sealed.bytes, &sealed.wrapped_key, &sealer(), &here, None).unwrap();
+        assert!(here.join("Fury Extensions/some/manifest.json").exists());
+        assert!(!here.join("Default/stale").exists());
+    }
+
+    #[test]
+    fn a_bundle_that_is_empty_or_unreadable_removes_nothing() {
+        let sealer = |k| Sealer::Shared { key: [k; 32], vault: None };
+        let empty = pack(&dir("empty-src"), &sealer(7)).unwrap();
+        let here = dir("empty-dest");
+        put(&here, &[("Default/Cookies", "mine")]);
+        unpack_over(&empty.bytes, &empty.wrapped_key, &sealer(7), &here, Some(&[])).unwrap();
+        assert!(here.join("Default/Cookies").exists());
+
+        let src = dir("wrong-src");
+        put(&src, &[("Default/Other", "x")]);
+        let other = pack(&src, &sealer(8)).unwrap();
+        unpack_over(&other.bytes, &other.wrapped_key, &sealer(7), &here, Some(&[])).unwrap_err();
+        assert!(here.join("Default/Cookies").exists());
+    }
+
+    #[test]
+    fn a_name_that_changed_only_in_case_survives() {
+        // One file to macOS and Windows. Written first and cleaned up after,
+        // the new one would be deleted under the old one's name.
+        let sealer = || Sealer::Shared { key: [7u8; 32], vault: None };
+        let theirs = dir("case-src");
+        put(&theirs, &[("Default/readme", "new")]);
+        let sealed = pack(&theirs, &sealer()).unwrap();
+        let here = dir("case-dest");
+        put(&here, &[("Default/README", "old")]);
+        unpack_over(&sealed.bytes, &sealed.wrapped_key, &sealer(), &here, Some(&[])).unwrap();
+        assert_eq!(std::fs::read(here.join("Default/readme")).unwrap(), b"new");
     }
 
     #[test]
