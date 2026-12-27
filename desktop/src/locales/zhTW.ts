@@ -933,6 +933,7 @@ export const zhTW: Record<Key, string> = {
   "pd.seedHint": "Canvas 和音訊雜訊來自本環境專屬的種子，只會指派一次。它永遠不會自行改變：指紋改變了的養號帳號，網站必須重新認識它——或直接拒絕。",
   "pd.reseed": "新指紋…",
   "pd.reseedWarn": "網站與本環境 Canvas 或音訊所建立的一切關聯都將不再相符。對於已獲信任的帳號，這是損失而不是更新。請只對已失效的環境這麼做，或在首次登入之前——而不是之後。",
+  "pd.reseedClear": "同時清除 Cookie 和網站資料。此環境將在所有網站登出。",
   "pd.reseedConfirm": "更換指紋",
   "pd.reseeded": "完成。下次啟動時將使用新指紋。",
   "err.reseedTeam": "團隊環境的指紋儲存在伺服器上，目前還無法在此變更。",

@@ -4283,14 +4283,22 @@ pub async fn delete_blocklist(name: String) -> R<serde_json::Value> {
 /// the server, which never exposes it, and changing it there is its own
 /// decision with its own audit line — not built yet.
 #[tauri::command]
-pub async fn reseed_profile(state: State<'_, AppState>, id: String, origin: Option<String>) -> R<serde_json::Value> {
+pub async fn reseed_profile(
+    state: State<'_, AppState>,
+    id: String,
+    origin: Option<String>,
+    clear_site_data: Option<bool>,
+) -> R<serde_json::Value> {
     if origin.as_deref() == Some("team") || (origin.is_none() && mode_of(&state) != "local") {
         return Err(ApiErr::coded(
             "err.reseedTeam",
             "A team profile's fingerprint is kept on the server and cannot be changed from here yet.",
         ));
     }
-    Ok(crate::agent::call("profiles.reseed", serde_json::json!({ "id": id })).await?)
+    Ok(crate::agent::call(
+        "profiles.reseed",
+        serde_json::json!({ "id": id, "clear_site_data": clear_site_data.unwrap_or(false) }),
+    ).await?)
 }
 
 // ---- capturing this machine as a persona ----------------------------------

@@ -934,6 +934,7 @@ export const pt: Record<Key, string> = {
   "pd.seedHint": "O ruído de canvas e áudio vem de uma seed própria deste perfil, atribuída uma única vez. Ela nunca muda sozinha: uma conta aquecida com uma impressão digital que mudou é uma conta que o site precisa reaprender ou recusar.",
   "pd.reseed": "Nova impressão digital…",
   "pd.reseedWarn": "Tudo o que um site associou ao canvas ou ao áudio deste perfil deixa de corresponder. Para uma conta que já é confiável, isso é uma perda, não uma renovação. Faça isso com um perfil queimado ou antes do primeiro login, nunca depois.",
+  "pd.reseedClear": "Limpar também os cookies e os dados dos sites. O perfil sairá de todos os sites.",
   "pd.reseedConfirm": "Alterar a impressão digital",
   "pd.reseeded": "Pronto. A próxima abertura usa a nova.",
   "err.reseedTeam": "A impressão digital de um perfil da equipe fica no servidor e ainda não pode ser alterada daqui.",

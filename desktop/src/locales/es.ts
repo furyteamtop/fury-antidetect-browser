@@ -934,6 +934,7 @@ export const es: Record<Key, string> = {
   "pd.seedHint": "El ruido de canvas y audio proviene de una semilla propia de este perfil, asignada una sola vez. Nunca cambia por sí sola: una cuenta calentada con una huella que cambió es una cuenta que un sitio tiene que volver a aprender, o rechazar.",
   "pd.reseed": "Nueva huella…",
   "pd.reseedWarn": "Todo lo que un sitio haya vinculado al canvas o al audio de este perfil deja de coincidir. Para una cuenta que ya es de confianza esto es una pérdida, no un refresco. Hazlo con un perfil quemado o antes del primer inicio de sesión, no después.",
+  "pd.reseedClear": "Borrar también las cookies y los datos de los sitios. Se cerrará la sesión del perfil en todos los sitios.",
   "pd.reseedConfirm": "Cambiar la huella",
   "pd.reseeded": "Listo. El próximo inicio usa la nueva.",
   "err.reseedTeam": "La huella de un perfil del equipo se guarda en el servidor y aún no se puede cambiar desde aquí.",

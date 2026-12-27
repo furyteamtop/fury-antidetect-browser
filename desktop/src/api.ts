@@ -1606,9 +1606,10 @@ export const api = {
 
   /** A fresh fingerprint seed. Refused while the profile is open. Everything a
    *  site tied to the old fingerprint stops matching — which is the point, and
-   *  the reason the interface confirms first. */
-  reseedProfile: (id: string, origin?: Origin): Promise<{ id: string; fp_seed: number }> =>
-    cmd("reseed_profile", { id, origin: origin ?? null }),
+   *  the reason the interface confirms first. `clearSiteData` also removes
+   *  cookies and site storage, which signs the profile out everywhere. */
+  reseedProfile: (id: string, origin?: Origin, clearSiteData = false): Promise<{ id: string; fp_seed: number }> =>
+    cmd("reseed_profile", { id, origin: origin ?? null, clearSiteData }),
 
   /** How big a profile is on disk and how much of it is cache. */
   profileUsage: (id: string): Promise<Usage> => cmd<Usage>("profile_usage", { id }),

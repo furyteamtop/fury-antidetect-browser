@@ -934,6 +934,7 @@ export const pl: Record<Key, string> = {
   "pd.seedHint": "Szum canvas i audio pochodzi z własnego ziarna tego profilu, nadanego raz. Nigdy nie zmienia się samo: rozgrzane konto, którego odcisk palca się przesunął, to konto, którego strona musi uczyć się od nowa albo je odrzucić.",
   "pd.reseed": "Nowy odcisk palca…",
   "pd.reseedWarn": "Wszystko, co strona powiązała z canvas lub audio tego profilu, przestanie pasować. Dla konta, które ma już zaufanie, to strata, a nie odświeżenie. Rób to dla spalonego profilu albo przed pierwszym logowaniem, nie po nim.",
+  "pd.reseedClear": "Wyczyść też pliki cookie i dane stron. Profil zostanie wylogowany ze wszystkich stron.",
   "pd.reseedConfirm": "Zmień odcisk palca",
   "pd.reseeded": "Gotowe. Następne uruchomienie użyje nowego.",
   "err.reseedTeam": "Odcisk palca profilu zespołu jest przechowywany na serwerze i na razie nie można go zmienić stąd.",

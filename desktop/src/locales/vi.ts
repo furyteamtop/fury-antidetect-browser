@@ -934,6 +934,7 @@ export const vi: Record<Key, string> = {
   "pd.seedHint": "Nhiễu canvas và âm thanh đến từ một seed riêng của hồ sơ này, được gán một lần. Nó không bao giờ tự đổi: một tài khoản đã làm nóng mà fingerprint dịch chuyển là tài khoản mà trang web phải học lại — hoặc từ chối.",
   "pd.reseed": "Fingerprint mới…",
   "pd.reseedWarn": "Mọi thứ mà trang web đã gắn với canvas hay âm thanh của hồ sơ này sẽ không còn khớp. Với tài khoản đã được tin cậy, đó là một mất mát, không phải làm mới. Hãy làm với hồ sơ đã bị lộ, hoặc trước lần đăng nhập đầu tiên — không phải sau.",
+  "pd.reseedClear": "Xóa cả cookie và dữ liệu trang web. Hồ sơ sẽ bị đăng xuất khỏi mọi trang web.",
   "pd.reseedConfirm": "Đổi fingerprint",
   "pd.reseeded": "Xong. Lần khởi chạy sau sẽ dùng cái mới.",
   "err.reseedTeam": "Fingerprint của hồ sơ nhóm được giữ trên máy chủ và chưa thể đổi từ đây.",

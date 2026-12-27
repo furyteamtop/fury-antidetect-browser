@@ -934,6 +934,7 @@ export const id: Record<Key, string> = {
   "pd.seedHint": "Noise canvas dan audio berasal dari seed milik profil ini sendiri, ditetapkan sekali. Seed tidak pernah berubah sendiri: akun yang sudah dipanaskan dengan fingerprint yang berpindah adalah akun yang harus dipelajari ulang oleh situs — atau ditolak.",
   "pd.reseed": "Fingerprint baru…",
   "pd.reseedWarn": "Semua yang diikat situs ke canvas atau audio profil ini tidak lagi cocok. Untuk akun yang sudah dipercaya ini kerugian, bukan penyegaran. Lakukan untuk profil yang sudah terbakar, atau sebelum login pertama — jangan sesudahnya.",
+  "pd.reseedClear": "Hapus juga cookie dan data situs. Profil akan keluar dari semua situs.",
   "pd.reseedConfirm": "Ubah fingerprint",
   "pd.reseeded": "Selesai. Peluncuran berikutnya memakai yang baru.",
   "err.reseedTeam": "Fingerprint profil tim disimpan di server dan belum dapat diubah dari sini.",

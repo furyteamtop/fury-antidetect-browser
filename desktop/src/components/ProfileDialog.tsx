@@ -216,6 +216,8 @@ export function ProfileDialog({
   // does it. A confirmation dialog on top of a dialog reads as an error.
   const [reseedArmed, setReseedArmed] = useState(false);
   const [reseeded, setReseeded] = useState<number | null>(null);
+  // Off each time the question is asked: it signs the profile out everywhere.
+  const [reseedClear, setReseedClear] = useState(false);
   // "configure" edits the fields below and saves a proxy with the profile;
   // "saved" picks one that already exists. AdsPower's split, and it is the
   // right one: the first proxy anyone adds is added while making a profile, and
@@ -961,19 +963,24 @@ export function ProfileDialog({
                       <p className="hint">{t("pd.seedHint")}</p>
                       {!reseedArmed ? (
                         <button className="ghost" disabled={busy || editing.running} title={editing.running ? t("row.closeFirst") : undefined}
-                          onClick={() => setReseedArmed(true)}>
+                          onClick={() => { setReseedClear(false); setReseedArmed(true); }}>
                           {t("pd.reseed")}
                         </button>
                       ) : (
                         <div className="verdict bad">
                           <div>{t("pd.reseedWarn")}</div>
+                          <label className="row" style={{ marginTop: "var(--s-2)", alignItems: "flex-start" }}>
+                            <input type="checkbox" checked={reseedClear} disabled={busy}
+                              onChange={(e) => setReseedClear(e.target.checked)} />
+                            <span>{t("pd.reseedClear")}</span>
+                          </label>
                           <div className="row" style={{ marginTop: "var(--s-2)" }}>
                             <button className="danger" disabled={busy}
                               onClick={async () => {
                                 setBusy(true);
                                 setError(null);
                                 try {
-                                  const r = await api.reseedProfile(editing.id, editing.origin);
+                                  const r = await api.reseedProfile(editing.id, editing.origin, reseedClear);
                                   setReseeded(r.fp_seed);
                                   setReseedArmed(false);
                                   // The preview reads the seed from `editing`; a

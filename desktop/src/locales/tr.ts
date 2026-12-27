@@ -934,6 +934,7 @@ export const tr: Record<Key, string> = {
   "pd.seedHint": "Canvas ve ses gürültüsü, bu profilin kendi tohumundan gelir ve bir kez atanır. Kendiliğinden asla değişmez: fingerprint'i değişmiş ısıtılmış bir hesap, bir sitenin yeniden öğrenmesi gereken ya da reddedeceği bir hesaptır.",
   "pd.reseed": "Yeni fingerprint…",
   "pd.reseedWarn": "Bir sitenin bu profilin canvas veya sesine bağladığı her şey eşleşmeyi bırakır. Zaten güvenilir bir hesap için bu bir yenileme değil, kayıptır. Yanmış bir profil için ya da ilk girişten önce yapın; sonra değil.",
+  "pd.reseedClear": "Çerezleri ve site verilerini de temizle. Profilin tüm sitelerdeki oturumu kapanır.",
   "pd.reseedConfirm": "Fingerprint'i değiştir",
   "pd.reseeded": "Tamam. Bir sonraki açılış yenisini kullanır.",
   "err.reseedTeam": "Ekip profilinin fingerprint'i sunucuda tutulur ve henüz buradan değiştirilemez.",

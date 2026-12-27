@@ -934,6 +934,7 @@ export const fr: Record<Key, string> = {
   "pd.seedHint": "Le bruit du canvas et de l'audio provient d'une graine propre à ce profil, attribuée une seule fois. Elle ne change jamais d'elle-même : un compte préchauffé dont l'empreinte a bougé est un compte qu'un site doit réapprendre, ou refuser.",
   "pd.reseed": "Nouvelle empreinte…",
   "pd.reseedWarn": "Tout ce qu'un site a rattaché au canvas ou à l'audio de ce profil cesse de correspondre. Pour un compte déjà de confiance, c'est une perte, pas un rafraîchissement. À faire pour un profil grillé, ou avant la première connexion, pas après.",
+  "pd.reseedClear": "Effacer aussi les cookies et les données des sites. Le profil sera déconnecté de tous les sites.",
   "pd.reseedConfirm": "Changer l'empreinte",
   "pd.reseeded": "Fait. Le prochain lancement utilisera la nouvelle.",
   "err.reseedTeam": "L'empreinte d'un profil d'équipe est conservée sur le serveur et ne peut pas encore être modifiée d'ici.",

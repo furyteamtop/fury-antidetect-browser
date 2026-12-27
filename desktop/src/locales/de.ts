@@ -934,6 +934,7 @@ export const de: Record<Key, string> = {
   "pd.seedHint": "Rauschen bei Canvas und Audio stammt aus einem eigenen Seed dieses Profils, der einmal vergeben wird. Er ändert sich nie von selbst: Ein aufgewärmtes Konto mit einem Fingerprint, der sich bewegt hat, ist ein Konto, das eine Website neu lernen oder ablehnen muss.",
   "pd.reseed": "Neuer Fingerprint …",
   "pd.reseedWarn": "Alles, was eine Website mit dem Canvas oder Audio dieses Profils verknüpft hat, passt nicht mehr. Für ein bereits vertrauenswürdiges Konto ist das ein Verlust, keine Auffrischung. Tun Sie es bei einem verbrannten Profil oder vor der ersten Anmeldung, nicht danach.",
+  "pd.reseedClear": "Auch Cookies und Websitedaten löschen. Das Profil wird auf allen Websites abgemeldet.",
   "pd.reseedConfirm": "Fingerprint ändern",
   "pd.reseeded": "Erledigt. Der nächste Start verwendet den neuen.",
   "err.reseedTeam": "Der Fingerprint eines Teamprofils liegt auf dem Server und lässt sich von hier aus noch nicht ändern.",

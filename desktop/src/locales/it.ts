@@ -934,6 +934,7 @@ export const it: Record<Key, string> = {
   "pd.seedHint": "Il rumore di canvas e audio viene da un seed proprio di questo profilo, assegnato una volta. Non cambia mai da solo: un account riscaldato con un'impronta che si è spostata è un account che un sito deve imparare di nuovo, o rifiutare.",
   "pd.reseed": "Nuova impronta…",
   "pd.reseedWarn": "Tutto ciò che un sito ha legato al canvas o all'audio di questo profilo smette di corrispondere. Per un account che gode già di fiducia è una perdita, non un rinnovo. Fallo per un profilo bruciato, o prima del primo login, non dopo.",
+  "pd.reseedClear": "Cancella anche i cookie e i dati dei siti. Il profilo verrà disconnesso da tutti i siti.",
   "pd.reseedConfirm": "Cambia l'impronta",
   "pd.reseeded": "Fatto. Il prossimo avvio usa quella nuova.",
   "err.reseedTeam": "L'impronta di un profilo del team è conservata sul server e per ora non si può cambiare da qui.",

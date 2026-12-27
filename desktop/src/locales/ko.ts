@@ -934,6 +934,7 @@ export const ko: Record<Key, string> = {
   "pd.seedHint": "Canvas와 오디오 노이즈는 이 프로필 고유의 시드에서 나오며, 한 번 부여됩니다. 저절로 바뀌지 않습니다. 워밍업한 계정의 fingerprint가 달라지면 사이트가 다시 학습해야 하거나 거부하게 됩니다.",
   "pd.reseed": "새 fingerprint…",
   "pd.reseedWarn": "사이트가 이 프로필의 Canvas나 오디오에 연결해 둔 모든 것이 더 이상 일치하지 않습니다. 이미 신뢰를 얻은 계정에는 새로 고침이 아니라 손실입니다. 차단된 프로필이나 첫 로그인 전에만 하세요. 그 이후에는 하지 마세요.",
+  "pd.reseedClear": "쿠키와 사이트 데이터도 삭제합니다. 이 프로필은 모든 사이트에서 로그아웃됩니다.",
   "pd.reseedConfirm": "fingerprint 변경",
   "pd.reseeded": "완료되었습니다. 다음 실행부터 새 fingerprint를 사용합니다.",
   "err.reseedTeam": "팀 프로필의 fingerprint는 서버에 보관되며 아직 여기서 변경할 수 없습니다.",

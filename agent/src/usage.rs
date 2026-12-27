@@ -67,6 +67,68 @@ pub fn trim(dir: &Path) -> std::io::Result<Trimmed> {
     Ok(Trimmed { bytes: u.cache, removed })
 }
 
+/// What sites keep in a profile: cookies and every kind of storage a page can
+/// write an identifier to. Relative to `Default`. Not the browser's own data:
+/// saved passwords, history, bookmarks and settings stay, and so does what
+/// extensions keep in `Local Extension Settings` and their own cookies.
+const SITE_FILES: &[&str] =
+    &["Cookies", "Trust Tokens", "Reporting and NEL", "SharedStorage", "TransportSecurity", "DIPS"];
+const SITE_DIRS: &[&str] = &[
+    "Local Storage",
+    "Session Storage",
+    "WebStorage",
+    // Also the extensions' workers. Chromium notices one missing at start and
+    // registers it again (ServiceWorkerTaskQueue::VerifyRegistration).
+    "Service Worker",
+    "File System",
+    "blob_storage",
+];
+
+/// Signs a closed profile out of everything: removes [`SITE_FILES`],
+/// [`SITE_DIRS`] and sites' IndexedDB. Asked for with a new fingerprint, where
+/// the old cookies would tie the new one to the old visitor (27.12.2026).
+///
+/// An extension's IndexedDB is kept: a wallet lives there, and it is the
+/// person's rather than a site's.
+pub fn clear_site_data(dir: &Path) -> std::io::Result<()> {
+    let default = dir.join("Default");
+    for base in [default.clone(), default.join("Network")] {
+        for name in SITE_FILES {
+            for suffix in ["", "-journal", "-wal", "-shm"] {
+                gone(std::fs::remove_file(base.join(format!("{name}{suffix}"))))?;
+            }
+        }
+    }
+    for name in SITE_DIRS {
+        gone(std::fs::remove_dir_all(default.join(name)))?;
+    }
+    match std::fs::read_dir(default.join("IndexedDB")) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry?;
+                if entry.file_name().to_string_lossy().starts_with("chrome-extension_") {
+                    continue;
+                }
+                if entry.file_type()?.is_dir() {
+                    std::fs::remove_dir_all(entry.path())?;
+                } else {
+                    std::fs::remove_file(entry.path())?;
+                }
+            }
+            Ok(())
+        }
+        Err(e) => gone(Err(e)),
+    }
+}
+
+/// Not being there is what was asked for.
+fn gone(r: std::io::Result<()>) -> std::io::Result<()> {
+    match r {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        r => r,
+    }
+}
+
 fn walk(
     dir: &Path,
     remove: bool,
@@ -225,5 +287,35 @@ mod tests {
         assert_eq!(u.files, 2);
         assert!(u.total >= 100);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn clearing_site_data_signs_out_and_keeps_the_rest() {
+        let tmp = std::env::temp_dir().join(format!("fury-clear-{}", uuid::Uuid::now_v7()));
+        let d = tmp.join("Default");
+        let site = [
+            "Cookies", "Network/Cookies", "Network/Cookies-journal", "Network/Trust Tokens", "Local Storage/leveldb/1.log",
+            "Session Storage/1.log", "WebStorage/1/x", "Service Worker/Database/1.log", "File System/000/x",
+            "IndexedDB/https_example.com_0.indexeddb.leveldb/1.log",
+        ];
+        let kept = [
+            "Login Data", "History", "Bookmarks", "Preferences", "Extension Cookies",
+            "Local Extension Settings/abc/1.log", "IndexedDB/chrome-extension_abc_0.indexeddb.leveldb/1.log",
+        ];
+        for f in site.iter().chain(&kept) {
+            std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            std::fs::write(d.join(f), b"x").unwrap();
+        }
+        clear_site_data(&tmp).unwrap();
+        for f in site {
+            assert!(!d.join(f).exists(), "{f} is still there");
+        }
+        for f in kept {
+            assert!(d.join(f).exists(), "{f} is gone");
+        }
+        // Again, and on a profile that was never opened: nothing to do.
+        clear_site_data(&tmp).unwrap();
+        clear_site_data(&tmp.join("never opened")).unwrap();
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 }

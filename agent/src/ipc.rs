@@ -2595,6 +2595,16 @@ impl Agent {
                 if self.running.lock().await.contains_key(&id) {
                     anyhow::bail!("close the profile first — a fingerprint must not change mid-session");
                 }
+                // The cookies first: if they cannot be removed, the profile is
+                // left as it was rather than with a new fingerprint and the
+                // old sign-ins, which is the pair this was asked to avoid.
+                if params.get("clear_site_data").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    if self.store.profile(&id).await?.is_none() {
+                        anyhow::bail!("no such profile");
+                    }
+                    crate::usage::clear_site_data(&paths::profile_dir(&id))
+                        .map_err(|e| anyhow::anyhow!("the cookies could not be cleared, and the fingerprint was not changed: {e}"))?;
+                }
                 let seed = self.store.reseed_profile(&id).await?;
                 Ok(json!({ "id": id, "fp_seed": seed }))
             }
