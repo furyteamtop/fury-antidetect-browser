@@ -605,7 +605,10 @@ pub fn core_outdated(exe: &std::path::Path) -> Option<String> {
 ///
 /// 0.10.0 moves both to Chrome 159.0.8154.59. Child frames take the
 /// emulated screen from Chromium itself now (0131).
-pub const CORE_BUILD: &str = "0.10.0";
+///
+/// 0.11.0 rebuilds both on the same Chrome: the profile badge no longer makes
+/// every window start write a crash report (0905).
+pub const CORE_BUILD: &str = "0.11.0";
 
 /// `0.2.10` as (0, 2, 10); None for anything else.
 pub fn parse_release(s: &str) -> Option<(u32, u32, u32)> {
@@ -662,12 +665,12 @@ pub fn core_stale(exe: &std::path::Path) -> Option<Option<String>> {
 #[cfg(target_os = "macos")]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = Some((
     "../Frameworks/Fury Framework.framework/Versions/Current/Fury Framework",
-    "dac90d48b82c25d28f0013844206564cacb388b7ec7949703e6a4800669979f6",
+    "ea082371328191143e9e385d81184979ddc8881dd7fe7641e5718193b5192744",
 ));
 #[cfg(windows)]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = Some((
     "chrome.dll",
-    "e072045bee4e90ad2b96635937da1a78af33e9cad3780c4230ab9d9933f437c7",
+    "685b0dba6d8d38153d0e5aad1e322e31490c7bc1a364c7c743fcb8dba81c0e9f",
 ));
 #[cfg(not(any(target_os = "macos", windows)))]
 const CORE_BUILD_ENGINE: Option<(&str, &str)> = None;

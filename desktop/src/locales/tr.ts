@@ -79,6 +79,7 @@ export const tr: Record<Key, string> = {
   "app.coreWhat081": "Yeni sürüm, ekran kartlı Windows bilgisayarlarda canvas gürültüsünü düzeltiyor: BrowserScan artık orada Canvas Tampering bildirmiyor.",
   "app.coreWhat083": "Yeni sürüm, sayfanın saati okuduğu her yerde profilin saat dilimini gösterir: bir yerde hâlâ bu bilgisayarın saati görünüyordu ve fingerprint-scan.com bunu bot puanına ekliyordu.",
   "app.coreWhat084": "Yeni sürüm, Chrome'un yaptığı gibi yeni profillere Google Dokümanlar Çevrimdışı'nı kurar ve Fury'de eklenmiş uzantıları da olan profillerde Chrome Web Mağazası'ndan eklenen uzantıları artık kapatmaz.",
+  "app.coreWhat0110": "Yeni sürüm artık her profil penceresi açıldığında bir çökme raporu yazmıyor. Windows'ta her rapor yaklaşık 2,4 MB yer kaplıyordu. Parmak izi aynı kalır.",
   "app.coreWhat090": "Yeni sürüm, ses ve canvas parmak izlerini gerçek Chrome ile karşılaştıran denetimlerden (anti.bot, pixelscan, BrowserScan) geçirir ve sistemle ilgili sorulara Chrome kadar hızlı yanıt verir.",
   "app.coreWhat054": "Yeni sürüm üç yerde daha Chrome gibi yanıt veriyor: yazı tiplerini listeleme izni olan bir sayfa yalnızca profilin yazı tiplerini görür, yerleşik yapay zekâ indirilebilir görünür ve WebRTC boş liste yerine proxy adresiyle Chrome'un olağan adaylarını gösterir.",
   "app.coreWhat0414": "Yeni yapıda bir sayfanın her çerçevesi, Chrome'da olduğu gibi aynı pencere boyutunu bildirir. Gömülü bir çerçeve daha önce kendi boyutunu ve pencere kenarlığını bildiriyordu; bir sayfa bunu karşılaştırabilirdi.",

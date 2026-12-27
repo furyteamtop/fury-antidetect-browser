@@ -79,6 +79,7 @@ export const vi: Record<Key, string> = {
   "app.coreWhat081": "Bản dựng mới sửa nhiễu canvas trên máy Windows có card đồ họa: BrowserScan không còn báo Canvas Tampering trên các máy đó.",
   "app.coreWhat083": "Bản dựng mới hiển thị múi giờ của hồ sơ ở mọi nơi trang đọc thời gian: một chỗ vẫn hiện đồng hồ của máy tính này, và fingerprint-scan.com tính điều đó vào điểm bot.",
   "app.coreWhat084": "Bản dựng mới cài Google Tài liệu ngoại tuyến vào hồ sơ mới như Chrome vẫn làm, và không còn tắt các tiện ích thêm từ Cửa hàng Chrome trực tuyến trong những hồ sơ cũng có tiện ích được thêm trong Fury.",
+  "app.coreWhat0110": "Bản dựng mới không còn ghi báo cáo sự cố mỗi khi cửa sổ hồ sơ được mở. Trên Windows, mỗi báo cáo chiếm khoảng 2,4 MB. Dấu vân tay không thay đổi.",
   "app.coreWhat090": "Bản dựng mới giúp dấu vân tay âm thanh và canvas vượt qua các công cụ kiểm tra so sánh chúng với Chrome thật (anti.bot, pixelscan, BrowserScan), và trả lời các câu hỏi về hệ thống nhanh như Chrome.",
   "app.coreWhat054": "Bản dựng mới trả lời giống Chrome ở thêm ba chỗ: trang được phép liệt kê phông chữ chỉ thấy phông của hồ sơ, AI tích hợp hiện là sẵn sàng tải xuống, và WebRTC hiển thị các ứng viên thông thường của Chrome với địa chỉ proxy thay vì không có gì.",
   "app.coreWhat0414": "Ở bản dựng mới, mọi frame của trang đều báo cùng một kích thước cửa sổ, giống Chrome. Trước đây frame nhúng báo kích thước riêng cộng với viền cửa sổ, và trang web có thể đem ra so sánh.",
