@@ -79,6 +79,22 @@ fn refused_by(res: &reqwest::Response) -> &'static str {
     }
 }
 
+/// Why the server refused, in its own words when it gave any.
+///
+/// Until 0.11.1 only a 409 was read. A team whose storage allowance ran out saw
+/// "the upload was refused (400 Bad Request)" and moved to another server to
+/// get away from it, while the body said how much they had and what to do
+/// (their letter, 27.12.2026). Cloudflare answers in HTML, which has no
+/// `message`, and is named by `refused_by`.
+async fn refusal(res: reqwest::Response) -> String {
+    let (status, cloudflare) = (res.status(), refused_by(&res));
+    let body: serde_json::Value = res.json().await.unwrap_or_default();
+    match body.get("message").and_then(|v| v.as_str()).map(str::trim).filter(|m| !m.is_empty()) {
+        Some(message) => format!("{message} ({status})"),
+        None => format!("{status}{cloudflare}"),
+    }
+}
+
 /// What asking for a profile's bundle came back with.
 pub enum Fetched {
     /// The profile has never been uploaded -- shared before anyone opened it.
@@ -159,7 +175,7 @@ impl Server {
             }
         }
         if !res.status().is_success() {
-            anyhow::bail!("the server refused the bundle ({}){}", res.status(), refused_by(&res));
+            anyhow::bail!("the server refused the bundle: {}", refusal(res).await);
         }
 
         let wrapped = header(&res, "x-fury-wrapped-key")
@@ -217,7 +233,10 @@ impl Server {
             );
         }
         if !res.status().is_success() {
-            anyhow::bail!("the upload was refused ({}){}", res.status(), refused_by(&res));
+            anyhow::bail!(
+                "the upload was refused: {}. Your work is still here, on this computer",
+                refusal(res).await
+            );
         }
         let body: serde_json::Value = res.json().await?;
         Ok(body.get("version").and_then(|v| v.as_i64()).unwrap_or(0) as i32)
@@ -386,6 +405,21 @@ mod broken_link_tests {
 
         let up = cut_after(b"").await.push_bundle("p", &vec![0u8; 4 << 20], "k", "s", 0, "l", None).await.unwrap_err();
         assert_eq!(up.downcast_ref::<Coded>().map(|c| c.code), Some("err.teamUploadBroke"));
+    }
+
+    /// A full allowance has to say it is one: the person can act on "300 MB",
+    /// not on "400 Bad Request". An answer with no reason keeps its status.
+    #[tokio::test]
+    async fn a_refusal_carries_the_servers_reason() {
+        let full = b"HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: 92\r\n\r\n\
+            {\"error\":\"bad_request\",\"message\":\"this organisation may store 300.0 MB and has 299.0 MB\"}   ";
+        let said = cut_after(full).await.push_bundle("p", b"x", "k", "s", 0, "l", None).await.unwrap_err().to_string();
+        assert!(said.contains("may store 300.0 MB and has 299.0 MB"), "{said}");
+        assert!(said.contains("still here"), "{said}");
+
+        let bare = b"HTTP/1.1 502 Bad Gateway\r\nserver: cloudflare\r\ncontent-length: 6\r\n\r\n<html>";
+        let said = cut_after(bare).await.push_bundle("p", b"x", "k", "s", 0, "l", None).await.unwrap_err().to_string();
+        assert!(said.contains("502") && said.contains("Cloudflare"), "{said}");
     }
 }
 
