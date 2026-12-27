@@ -38,6 +38,7 @@ import { exitSharing } from "./consistency";
 import { countryPrefix } from "./flag";
 import { isSuggested, setStage as saveStage } from "./status";
 import { Select } from "./components/Select";
+import { ServerClosing } from "./components/ServerClosing";
 import { OUR_SERVERS, versionNewer } from "./defaults";
 import { proxyActionKey, type ProxyAction } from "./proxyAction";
 
@@ -1396,6 +1397,8 @@ export function App() {
             </button>
           </div>
         )}
+
+        <ServerClosing me={me} serverUrl={shell?.server_url} />
 
         {donate && <DonateBanner version={shell?.version} onClose={() => setDonate(false)} />}
 
