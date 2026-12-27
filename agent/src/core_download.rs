@@ -51,7 +51,7 @@ pub struct Progress {
     /// Present with `running: false` means it failed, and this is why.
     pub error: Option<String>,
     /// Beside `error` when the cause is a proxy in the environment that does
-    /// not answer, so the shell can say that in the operator's language.
+    /// not get us to GitHub, so the shell can say that in the operator's language.
     pub dead_proxy: Option<crate::outbound::DeadProxy>,
 }
 

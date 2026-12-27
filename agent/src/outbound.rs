@@ -31,7 +31,7 @@ fn proxy_in_environment(set: impl Fn(&str) -> bool) -> bool {
         .any(|k| set(k))
 }
 
-/// A proxy taken from the environment that nobody answers at.
+/// A proxy taken from the environment that does not get us to the site.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct DeadProxy {
     /// The variable it came from, as the person has to look for it.
@@ -40,21 +40,30 @@ pub struct DeadProxy {
     pub address: String,
 }
 
-/// Whether a request to an https address failed because the proxy named in the
-/// environment could not be reached.
+/// Whether a request to an https address failed at the proxy named in the
+/// environment: nobody there, a connection dropped, a refusal, a login wanted.
 ///
 /// A VPN client can leave `HTTPS_PROXY` behind, and then the failure reads
 /// "tunnel error: failed to create underlying connection" under a GitHub URL:
-/// a user took it for Fury not working with a TUN VPN (25.12.2026). Only for
+/// a user took it for Fury not working with a TUN VPN (25.12.2026). Two days
+/// later the same proxy took the connection and closed it, "unexpected end of
+/// file", which 0.10.12 did not recognise: hence every failure, not one. Only for
 /// clients built with [`environment_only`]; the others may follow the system.
 pub(crate) fn dead_environment_proxy(e: &anyhow::Error) -> Option<DeadProxy> {
-    // hyper-util's words for "the proxy itself was not reached", the same for
-    // an HTTP and a SOCKS proxy. Its error types are not exported by reqwest.
-    // A test below holds the sentence to what the library really says.
-    if !e.chain().any(|c| c.to_string().ends_with("failed to create underlying connection")) {
+    if !failed_at_a_proxy(e) {
         return None;
     }
     https_proxy_in(|k| std::env::var(k).ok())
+}
+
+/// hyper-util's prefixes for anything that went wrong between us and an HTTP or
+/// a SOCKS proxy. Its error types are not exported by reqwest, so the words are
+/// all there is; the tests below hold them to what the library really says.
+fn failed_at_a_proxy(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        let c = c.to_string();
+        c.starts_with("tunnel error: ") || c.starts_with("SOCKS error: ")
+    })
 }
 
 /// The variable reqwest takes for an https address, in the order it looks.
@@ -96,31 +105,51 @@ mod tests {
         assert_eq!(named(&[("HTTP_PROXY", "a:1")]), None);
     }
 
-    /// Real clients against a port nobody listens on, so a new hyper-util that
-    /// words it differently fails here rather than on somebody's screen.
+    /// Real clients against real sockets, so a new hyper-util that words it
+    /// differently fails here rather than on somebody's screen.
     #[tokio::test]
-    async fn a_dead_proxy_is_told_from_a_dead_site() {
-        let port = {
+    async fn a_failing_proxy_is_told_from_a_failing_site() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let nobody = {
             let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             l.local_addr().unwrap().port()
         };
-        let says_proxy = |e: reqwest::Error| {
-            anyhow::Error::new(e)
-                .context("asking")
-                .chain()
-                .any(|c| c.to_string().ends_with("failed to create underlying connection"))
-        };
-        for scheme in ["http", "socks5h"] {
+        // Takes the request, says `answer` and hangs up.
+        async fn proxy(answer: &'static [u8]) -> u16 {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = l.local_addr().unwrap().port();
+            tokio::spawn(async move {
+                while let Ok((mut s, _)) = l.accept().await {
+                    let _ = s.read(&mut [0; 1024]).await;
+                    let _ = s.write_all(answer).await;
+                }
+            });
+            port
+        }
+        let hangs_up = proxy(b"").await;
+        let cases = [
+            ("http", nobody),
+            ("socks5h", nobody),
+            ("http", hangs_up),
+            ("socks5h", hangs_up),
+            ("http", proxy(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await),
+            ("http", proxy(b"HTTP/1.1 403 Forbidden\r\n\r\n").await),
+        ];
+        for (scheme, port) in cases {
             let c = reqwest::Client::builder()
                 .proxy(reqwest::Proxy::all(format!("{scheme}://127.0.0.1:{port}")).unwrap())
                 .build()
                 .unwrap();
             let e = c.get("https://fury.invalid/").send().await.unwrap_err();
-            assert!(says_proxy(e), "{scheme}");
+            let e = anyhow::Error::new(e).context("asking");
+            assert!(failed_at_a_proxy(&e), "{scheme}: {e:#}");
         }
-        let direct = reqwest::Client::builder().no_proxy().build().unwrap();
-        let e = direct.get(format!("https://127.0.0.1:{port}/")).send().await.unwrap_err();
-        assert!(!says_proxy(e));
+        for port in [nobody, hangs_up] {
+            let direct = reqwest::Client::builder().no_proxy().build().unwrap();
+            let e = direct.get(format!("https://127.0.0.1:{port}/")).send().await.unwrap_err();
+            assert!(!failed_at_a_proxy(&anyhow::Error::new(e)));
+        }
     }
 
     #[test]
