@@ -302,14 +302,14 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
     #[cfg(windows)]
     args.push("--do-not-de-elevate".to_string());
 
-    // Extensions, and the pair is not decoration.
+    // Extensions, through one switch.
     //
-    // `--load-extension` on its own has been progressively restricted upstream
-    // on the argument that a silently side-loaded extension is an attack; the
-    // pairing with `--disable-extensions-except` is what current Chrome
-    // accepts. Both switches take the same list. `--disable-extensions-except`
-    // also loads them when `--load-extension` is refused (a profile with
-    // Enhanced Safe Browsing on).
+    // `--disable-extensions-except` loads what it names, and does so in a
+    // profile with Enhanced Safe Browsing on, where `--load-extension` is
+    // refused. Until 0.11.1 both were passed with the same list, and the core
+    // obeys both: every extension was loaded and then reloaded at each start.
+    // Measured 27.12.2026 on core 0.11.0, three starts each: with the pair,
+    // onInstalled fired twice (install, then update); with this one, once.
     //
     // Upstream it would also switch off every extension it does not name: the
     // user's Web Store installs and Docs Offline (patch 0907). Patch 0908 stops
@@ -324,7 +324,6 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
             .collect::<Vec<_>>()
             .join(",");
         args.push(format!("--disable-extensions-except={list}"));
-        args.push(format!("--load-extension={list}"));
     }
 
     if spec.restrictions.lock_devtools {
@@ -806,7 +805,7 @@ mod tests {
     }
 
     #[test]
-    fn extensions_are_passed_as_a_pair_or_not_at_all() {
+    fn extensions_are_passed_through_one_switch_or_not_at_all() {
         let cfg = sample_config();
         let r = LaunchRestrictions::for_perms(PermSet::full_profile_work());
 
@@ -816,8 +815,8 @@ mod tests {
         assert!(!args.iter().any(|a| a.starts_with("--load-extension")), "{args:?}");
         assert!(!args.iter().any(|a| a.starts_with("--disable-extensions-except")), "{args:?}");
 
-        // Two installed: both switches, same list, comma-separated. Passing
-        // --load-extension alone is what current Chrome ignores.
+        // Two installed: one switch naming both, comma-separated. The other
+        // switch beside it loads every extension a second time.
         let dirs = [
             std::path::PathBuf::from("/p/Fury Extensions/aaaa"),
             std::path::PathBuf::from("/p/Fury Extensions/bbbb"),
@@ -826,16 +825,11 @@ mod tests {
         spec.extensions = &dirs;
         let args = build_args(&spec);
 
-        let load = args.iter().find(|a| a.starts_with("--load-extension=")).expect("no --load-extension");
-        let except = args
+        assert!(!args.iter().any(|a| a.starts_with("--load-extension")), "{args:?}");
+        let load = args
             .iter()
             .find(|a| a.starts_with("--disable-extensions-except="))
             .expect("no --disable-extensions-except");
-        assert_eq!(
-            load.trim_start_matches("--load-extension="),
-            except.trim_start_matches("--disable-extensions-except="),
-            "the two switches must name the same set"
-        );
         assert!(load.contains("aaaa") && load.contains("bbbb"), "{load}");
         assert_eq!(load.matches(',').count(), 1, "one separator for two paths: {load}");
     }
