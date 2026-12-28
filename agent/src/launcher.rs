@@ -302,6 +302,18 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
     #[cfg(windows)]
     args.push("--do-not-de-elevate".to_string());
 
+    // Linux with no GPU, which is most servers: Chromium 159 gives a page no
+    // WebGL and no WebGPU there unless SwiftShader is asked for by name, and a
+    // desktop persona without WebGL is louder than any renderer string.
+    // Measured 28.12.2026 on the first Linux core (2 cores, 3.7 GB): without
+    // these getContext('webgl') is null; with them it is the persona's GPU and
+    // `fury-detect gate` passes. "unsafe" is Chromium's word for running page
+    // shaders outside a GPU's own isolation; the sandbox stays on.
+    #[cfg(target_os = "linux")]
+    if !has_gpu() {
+        args.extend(SOFTWARE_GPU.iter().map(|s| (*s).to_string()));
+    }
+
     // Extensions, through one switch.
     //
     // `--disable-extensions-except` loads what it names, and does so in a
@@ -400,6 +412,25 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
     args
 }
 
+#[cfg(target_os = "linux")]
+const SOFTWARE_GPU: &[&str] = &[
+    "--use-angle=swiftshader",
+    "--enable-unsafe-swiftshader",
+    "--enable-unsafe-webgpu",
+    "--use-webgpu-adapter=swiftshader",
+];
+
+/// Whether this user can reach a GPU: a render node that opens. A virtual
+/// machine's display adapter is a card without one, and a node this user may
+/// not open is no GPU to a browser this user runs.
+#[cfg(target_os = "linux")]
+fn has_gpu() -> bool {
+    std::fs::read_dir("/dev/dri").into_iter().flatten().flatten().any(|e| {
+        e.file_name().to_string_lossy().starts_with("renderD")
+            && std::fs::OpenOptions::new().read(true).write(true).open(e.path()).is_ok()
+    })
+}
+
 /// The virtual monitor for a headless start, in headless Chrome's
 /// `--screen-info` syntax (components/headless/screen_info/README.md).
 ///
@@ -407,7 +438,8 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
 /// in the config, or else this machine's monitor, which a windowed core reads
 /// for itself (`screen.size = "real"`, overrides.rs MONITOR_KEYS). For a pinned
 /// screen the reserved strip goes where the OS puts it: the menu bar on top on
-/// a Mac, the taskbar at the bottom elsewhere.
+/// a Mac, the taskbar at the bottom elsewhere. A Linux server has neither, and
+/// gets an ordinary desktop's.
 fn headless_screen_info(
     monitor: Option<fury_platform::display::Monitor>,
     config: &serde_json::Value,
@@ -427,7 +459,19 @@ fn headless_screen_info(
             w.saturating_sub(aw)
         ));
     }
-    let m = monitor?;
+    let m = monitor.or_else(|| {
+        // A Linux server has no monitor to be read or to be caught against, and
+        // headless Chrome's own 800x600 is a screen no desktop has. The size
+        // most Windows desktops report, or a MacBook's, by the persona.
+        cfg!(target_os = "linux").then(|| {
+            let mac = config["navigator"]["platform"].as_str() == Some("MacIntel");
+            let (width, height, device_pixel_ratio, work_top, work_bottom) =
+                if mac { (1728, 1117, 2.0, 33, 0) } else { (1920, 1080, 1.0, 0, 48) };
+            fury_platform::display::Monitor {
+                width, height, device_pixel_ratio, work_left: 0, work_top, work_right: 0, work_bottom,
+            }
+        })
+    })?;
     Some(format!(
         "{{{}x{} devicePixelRatio={} colorDepth={depth} workAreaLeft={} workAreaTop={} \
          workAreaRight={} workAreaBottom={}}}",
@@ -625,9 +669,16 @@ mod tests {
         assert!(args.contains(&"--headless=new".to_string()));
         assert!(args.contains(&"--screen-info={1024x768 devicePixelRatio=1 colorDepth=24 \
             workAreaLeft=0 workAreaTop=0 workAreaRight=0 workAreaBottom=40}".to_string()), "{args:?}");
-        // No monitor to read: Chrome's own default rather than a guess.
+        // No monitor to read: Chrome's own default rather than a guess, except
+        // on Linux, where that is every server.
         spec.monitor = None;
-        assert!(!build_args(&spec).iter().any(|a| a.starts_with("--screen-info")));
+        let args = build_args(&spec);
+        let info = args.iter().find(|a| a.starts_with("--screen-info"));
+        if cfg!(target_os = "linux") {
+            assert!(info.unwrap().contains("{1920x1080 ") && info.unwrap().contains("workAreaBottom=48"), "{info:?}");
+        } else {
+            assert!(info.is_none());
+        }
 
         // A pinned screen is in the config, and wins over the monitor.
         let pinned = serde_json::json!({ "screen": { "width": 1920, "height": 1080, "availWidth": 1920,

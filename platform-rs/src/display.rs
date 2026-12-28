@@ -146,7 +146,57 @@ mod imp {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::Monitor;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::{randr::ConnectionExt as _, xproto::{AtomEnum, ConnectionExt as _}};
+
+    /// From the X server (Xwayland on a Wayland desktop). A server with no
+    /// display at all has no monitor, and that is `None`.
+    pub fn primary() -> Option<Monitor> {
+        let (conn, screen) = x11rb::connect(None).ok()?;
+        let screen = conn.setup().roots.get(screen)?;
+        let monitors = conn
+            .randr_get_monitors(screen.root, true)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .map(|r| r.monitors)
+            .unwrap_or_default();
+        let (x, y, w, h) = monitors.iter().find(|m| m.primary).or(monitors.first()).map_or(
+            (0, 0, u32::from(screen.width_in_pixels), u32::from(screen.height_in_pixels)),
+            |m| (i64::from(m.x), i64::from(m.y), u32::from(m.width), u32::from(m.height)),
+        );
+        if w == 0 || h == 0 {
+            return None;
+        }
+        // What the window manager leaves free, over the whole desktop. Bare
+        // Xvfb runs none and has no such property: nothing is reserved, and a
+        // window there sees the same.
+        let work = conn
+            .intern_atom(true, b"_NET_WORKAREA")
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .and_then(|a| conn.get_property(false, screen.root, a.atom, AtomEnum::CARDINAL, 0, 4).ok())
+            .and_then(|c| c.reply().ok())
+            .and_then(|p| p.value32().map(|v| v.map(i64::from).collect::<Vec<_>>()))
+            .filter(|v| v.len() == 4 && v[2] > 0 && v[3] > 0)
+            .unwrap_or_else(|| vec![x, y, i64::from(w), i64::from(h)]);
+        let cut = |v: i64, max: u32| v.clamp(0, i64::from(max)) as u32;
+        // The scale stays 1: X has no per-monitor scale to ask for.
+        Some(Monitor {
+            width: w,
+            height: h,
+            device_pixel_ratio: 1.0,
+            work_left: cut(work[0] - x, w),
+            work_top: cut(work[1] - y, h),
+            work_right: cut(x + i64::from(w) - (work[0] + work[2]), w),
+            work_bottom: cut(y + i64::from(h) - (work[1] + work[3]), h),
+        })
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod imp {
     pub fn primary() -> Option<super::Monitor> {
         None

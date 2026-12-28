@@ -750,7 +750,7 @@ index 822b769d8c..3f23984496 100644
             "//content/browser",
             "//content/gpu:gpu_sources",
 diff --git a/content/app/content_main_runner_impl.cc b/content/app/content_main_runner_impl.cc
-index 4b2211e518..fa84b75605 100644
+index 4b2211e518..11623bcb91 100644
 --- a/content/app/content_main_runner_impl.cc
 +++ b/content/app/content_main_runner_impl.cc
 @@ -61,6 +61,8 @@
@@ -772,7 +772,24 @@ index 4b2211e518..fa84b75605 100644
  #include "ui/base/l10n/l10n_util_win.h"
  #include "ui/display/win/dpi.h"
  #elif BUILDFLAG(IS_MAC)
-@@ -930,6 +935,12 @@ int ContentMainRunnerImpl::Initialize(ContentMainParams params) {
+@@ -657,6 +662,16 @@ NO_STACK_PROTECTOR int RunZygote(ContentMainDelegate* delegate) {
+   CHECK(IsSaltInitialized())
+       << "Pseudonymization salt must be initialized in child processes";
+ 
++  // Fury: a child forked from the zygote never passes through Initialize()
++  // with its own command line -- the zygote did, before the fork and without
++  // the switch -- so the config is read here. Without it every Linux renderer
++  // runs unspoofed under a browser process that claims the persona.
++  if (command_line->HasSwitch(fury::switches::kFingerprintHandle) &&
++      !fury::FuryConfig::InitializeInChild(command_line->GetSwitchValueASCII(
++          fury::switches::kFingerprintHandle))) {
++    LOG(FATAL) << "fury: zygote child could not map the fingerprint config";
++  }
++
+   const ContentMainDelegate::InvokedInChildProcess invoked_in_child;
+   if (delegate->ShouldCreateFeatureList(invoked_in_child)) {
+     InitializeFieldTrialAndFeatureList();
+@@ -930,6 +945,12 @@ int ContentMainRunnerImpl::Initialize(ContentMainParams params) {
    g_fds->Set(kPseudonymizationSaltDescriptor,
               kPseudonymizationSaltDescriptor +
                   base::GlobalDescriptors::kBaseDescriptor);
@@ -785,7 +802,7 @@ index 4b2211e518..fa84b75605 100644
  #endif  // !BUILDFLAG(IS_ANDROID)
  
  #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_OPENBSD)
-@@ -940,6 +951,69 @@ int ContentMainRunnerImpl::Initialize(ContentMainParams params) {
+@@ -940,6 +961,69 @@ int ContentMainRunnerImpl::Initialize(ContentMainParams params) {
  
  #endif  // !BUILDFLAG(IS_WIN)
  

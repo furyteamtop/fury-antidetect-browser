@@ -909,7 +909,8 @@ fn core_leaves() -> &'static [&'static str] {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        &["fury-core", "chrome"]
+        // `Fury/` at the top of the archive, as on Windows (package.sh).
+        &["Fury/chrome", "fury-core", "chrome"]
     }
 }
 

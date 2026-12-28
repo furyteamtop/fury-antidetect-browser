@@ -33,7 +33,8 @@ usage() {
 usage: package.sh [--core PATH] [--shell PATH] [--version V] [--out DIR]
 
   --core PATH     A signed Fury.app for the browser core. Produce one with
-                  tools/release/sign-core.sh.
+                  tools/release/sign-core.sh. On Linux, the build directory:
+                  core/src/out/linux-x64-lowmem.noindex.
   --shell PATH    The desktop application, from `npm run app:build`. Prefer the
                   installer that build produced — target/release/bundle/dmg/*.dmg
                   on macOS, bundle/nsis/*-setup.exe on Windows — which is copied
@@ -94,14 +95,58 @@ fi
 arch=$(uname -m)
 case "$(uname -s)" in
   Darwin) platform="macos" ;;
-  Linux)  platform="linux" ;;
+  # x64, as Windows says it and as core_download.rs asks for it; uname's own
+  # x86_64 made a core the agent could never find.
+  Linux)  platform="linux"; [ "$arch" != x86_64 ] || arch="x64" ;;
   *) echo "!! packaging is macOS and Linux only for now" >&2; exit 1 ;;
 esac
 
 mkdir -p "$out"
 
+# A Linux build directory holds the browser among 40 GB of everything else, so
+# the runtime is named file by file. A missing one stops the packaging: the
+# browser starts without most of them and fails later, on a page.
+package_core_linux() {
+  local build="$1" name="fury-core-$version-$platform-$arch.tar.xz"
+  [ -x "$build/chrome" ] || { echo "!! no chrome in $build" >&2; exit 1; }
+  # Kept until the script ends: the report hashes the stripped executable that
+  # ships, not the one in the build directory.
+  local tmp; tmp=$(mktemp -d)
+  trap "rm -rf '$tmp'" EXIT
+  local stage="$tmp/Fury" f
+  mkdir -p "$stage"
+  echo "== collecting the runtime from $build"
+  for f in chrome chrome_crashpad_handler \
+           chrome_100_percent.pak chrome_200_percent.pak resources.pak \
+           headless_command_resources.pak icudtl.dat v8_context_snapshot.bin \
+           libEGL.so libGLESv2.so libvulkan.so.1 \
+           libvk_swiftshader.so vk_swiftshader_icd.json \
+           locales resources MEIPreload hyphen-data; do
+    [ -e "$build/$f" ] || { echo "!! $f is not in the build" >&2; exit 1; }
+    cp -a "$build/$f" "$stage/"
+  done
+  find "$stage" -name '*.info' -delete
+  strip "$stage/chrome" "$stage/chrome_crashpad_handler" "$stage"/*.so "$stage"/*.so.1
+  chmod -R a+rX "$stage"
+
+  echo "== checking the core starts"
+  local said
+  if ! said=$("$stage/chrome" --version 2>&1); then
+    echo "!! it does not:" >&2
+    echo "$said" | head -3 >&2
+    exit 1
+  fi
+  echo "   $said"
+
+  echo "== packing $name"
+  tar -C "$tmp" --owner=0 --group=0 -cf - Fury | xz -T0 > "$out/$name"
+  size_of "$out/$name"
+  CORE_BINARY="$stage/chrome"
+}
+
 package_core() {
   local app="$1"
+  if [ "$platform" = linux ]; then package_core_linux "$app"; return; fi
   [ -d "$app" ] || { echo "!! no such bundle: $app" >&2; exit 1; }
 
   # Refuse to package a core that does not run. The whole reason this check is

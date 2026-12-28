@@ -1,0 +1,52 @@
+# GN args -- Linux x64, first build and machines with little memory.
+#
+# Same job as macos-arm64-lowmem.gn: prove the toolchain and the patch series.
+# No LTO and no PGO, one link at a time. For a release build use linux-x64.gn.
+target_os = "linux"
+target_cpu = "x64"
+
+# --- the low-memory choices -------------------------------------------------
+is_official_build = false
+is_debug = false
+symbol_level = 0
+blink_symbol_level = 0
+dcheck_always_on = false
+chrome_pgo_phase = 0
+concurrent_links = 1
+
+# --- CRITICAL for anti-detect, kept even in the trial build ------------------
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+
+# --- de-Google ---------------------------------------------------------------
+is_chrome_branded = false
+use_official_google_api_keys = false
+google_api_key = ""
+google_default_client_id = ""
+google_default_client_secret = ""
+enable_reporting = false
+enable_remoting = false
+enable_hangout_services_extension = false
+
+# Widevine support is compiled in; the CDM itself is not redistributable and is
+# not bundled.
+#
+# enable_cdm_host_verification and enable_cdm_storage_id, which the macOS and
+# Windows configs set, are absent on purpose. Chromium 159 refuses the first on
+# Linux (assert in media/media_options.gni: "only supported on Mac and
+# Windows") and the second does not compile (#error in
+# chrome/browser/media/cdm_storage_id.cc). What the Linux CDM puts in a license
+# request without them has NOT been measured; on Windows it was the device ID
+# in clear. Until it is, treat Widevine on Linux as open.
+enable_widevine = true
+bundle_widevine_cdm = false
+
+enable_print_preview = true
+use_lld = true
+
+# See macos-arm64-lowmem.gn: without this an unbranded build turns on features
+# that stable Chrome ships disabled.
+disable_fieldtrial_testing_config = true
+
+# See macos-arm64-lowmem.gn: keep ninja.
+use_siso = false

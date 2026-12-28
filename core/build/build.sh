@@ -5,7 +5,7 @@
 # Build the patched Chromium.
 #
 # Usage: core/build/build.sh <target>
-#   targets: macos-arm64 | macos-x64 | windows-x64
+#   targets: macos-arm64 | macos-x64 | windows-x64 | linux-x64 (and -lowmem)
 #
 # Full build: 1.5-3 h on 32+ cores, 4-8 h on a laptop. Incremental after one
 # patch: 5-30 min. Do not delete out/ between runs — that is your ccache.
@@ -13,7 +13,7 @@ set -euo pipefail
 
 CORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$CORE_DIR/src"
-TARGET="${1:?usage: build.sh <macos-arm64|macos-x64|windows-x64>}"
+TARGET="${1:?usage: build.sh <macos-arm64|macos-x64|windows-x64|linux-x64|linux-x64-lowmem>}"
 # `.noindex` is not decoration: it is the only thing measured to work.
 #
 # ninja writes the five helper applications as standalone bundles beside
@@ -126,6 +126,26 @@ case "$TARGET" in
     # or a stripped environment does not fail differently.
     export DEPOT_TOOLS_WIN_TOOLCHAIN=0
     ;;
+  linux-x64*)
+    [ "$(uname -s)" = "Linux" ] || {
+      echo "!! Build Linux on Linux (Ubuntu 24.04; WSL2 works)." >&2
+      exit 1
+    }
+    # Compiler, sysroot and lld come from gclient; what the build still takes
+    # from the system is what install-build-deps.sh installs. Asked of one
+    # package from its list, because a missing one otherwise fails hours in.
+    command -v gperf >/dev/null || {
+      echo "!! Build dependencies are missing. Install them with:" >&2
+      echo "     sudo $SRC/build/install-build-deps.sh --no-prompt" >&2
+      exit 1
+    }
+    # Same reason as on Windows: without it the core wears Chromium's icon.
+    echo "==> Fury icons (link-icons-linux.py)"
+    python3 "$CORE_DIR/build/link-icons-linux.py" || {
+      echo "!! could not put Fury's icons into the tree (needs python3-pil)" >&2
+      exit 1
+    }
+    ;;
   *) echo "!! Unknown target: $TARGET" >&2; exit 1 ;;
 esac
 
@@ -143,8 +163,12 @@ ARGS_FILE="$CORE_DIR/args/$TARGET.gn"
 # checked: core/args/macos-arm64-16gb-lowmem.gn does not exist and never did.
 # So the advice was to run a config that cannot load, instead of the one already
 # sitting there for exactly this machine. Measured 10.09.2026 on an M5/16 GB.
-if [ "$(uname -s)" = "Darwin" ]; then
-  ram_gb=$(( $(sysctl -n hw.memsize) / 1073741824 ))
+ram_gb=""
+case "$(uname -s)" in
+  Darwin) ram_gb=$(( $(sysctl -n hw.memsize) / 1073741824 )) ;;
+  Linux)  ram_gb=$(awk '/^MemTotal:/ {print int($2/1048576)}' /proc/meminfo) ;;
+esac
+if [ -n "$ram_gb" ]; then
   lto_on=1
   grep -qE '^[[:space:]]*use_thin_lto[[:space:]]*=[[:space:]]*false' "$ARGS_FILE" && lto_on=0
   grep -qE '^[[:space:]]*is_official_build[[:space:]]*=[[:space:]]*true' "$ARGS_FILE" || lto_on=0

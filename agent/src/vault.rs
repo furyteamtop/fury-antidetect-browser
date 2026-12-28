@@ -73,6 +73,12 @@ type KeyBytes = [u8; 32];
 /// replaced by a new key in silence, which left every saved password unreadable
 /// from the next start on. A user with 402 proxies met one of the two on
 /// 23.12.2026.
+///
+/// On Linux it is kept twice too, for a server with no secret service at all.
+/// Nothing there can seal the copy, so it is a 0600 file, and it lives outside
+/// the data directory: a copied `fury.db`, or a copied Fury directory, still
+/// opens nothing. Whoever copies the whole home directory gets both. Before
+/// this the passwords were stored as typed (measured 28.12.2026).
 pub struct Vault {
     key: std::sync::Mutex<Key>,
 }
@@ -228,6 +234,9 @@ enum Stored {
     Key(KeyBytes),
     Nothing,
     Refused,
+    /// No store to ask, or none that answers: Linux without a secret service.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Absent,
 }
 
 /// Which keys to use, and what has to be written so the next start finds them.
@@ -254,6 +263,14 @@ fn settle(
             tracing::warn!("the credential store refused; using this user's own copy of the vault key");
             Some(saved)
         }
+        Stored::Absent if !saved.is_empty() => Some(saved),
+        // A locked desktop keyring looks the same. The key it holds joins this
+        // one when it answers (Stored::Key above), so nothing is lost by it.
+        Stored::Absent => {
+            let key: KeyBytes = rand::random();
+            tracing::info!("no credential store on this machine; keeping the vault key in a file of this user's");
+            write_copy(&[key]).then(|| vec![key])
+        }
         Stored::Nothing if !saved.is_empty() => {
             tracing::warn!("the vault key was gone from the credential store; put back from the copy");
             write_store(&saved[0]);
@@ -272,9 +289,10 @@ fn settle(
     }
 }
 
-/// The copy in the data directory. Windows only; elsewhere it holds nothing.
+/// The second copy: in the data directory on Windows, outside it on Linux.
+/// On macOS it holds nothing.
 struct Copy {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     path: std::path::PathBuf,
 }
 
@@ -323,7 +341,56 @@ impl Copy {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+impl Copy {
+    fn here() -> Self {
+        // One per data directory, as the socket is: two installations of one
+        // user must not overwrite each other's key.
+        let tag = fury_platform::dirs::short_tag(&crate::paths::data_dir());
+        let state = std::env::var_os("XDG_STATE_HOME")
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/state")))
+            .unwrap_or_else(crate::paths::data_dir);
+        Self { path: state.join("fury").join(format!("vault-keys-{tag}")) }
+    }
+
+    fn read(&self) -> Vec<KeyBytes> {
+        match std::fs::read(&self.path) {
+            Ok(b) => b.chunks_exact(32).filter_map(|c| c.try_into().ok()).collect(),
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(error = %e, path = %self.path.display(), "could not read the vault key file");
+                }
+                Vec::new()
+            }
+        }
+    }
+
+    fn write(&self, keys: &[KeyBytes]) -> bool {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let part = self.path.with_extension("part");
+        let done = (|| {
+            if let Some(dir) = self.path.parent() {
+                std::fs::create_dir_all(dir)?;
+                fury_platform::perms::owner_only_dir(dir)?;
+            }
+            let _ = std::fs::remove_file(&part);
+            // 0600 from the first byte rather than chmod after the write.
+            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&part)?;
+            f.write_all(&keys.concat())?;
+            f.sync_all()?;
+            std::fs::rename(&part, &self.path)
+        })();
+        if let Err(e) = &done {
+            tracing::warn!(error = %e, path = %self.path.display(), "could not write the vault key file");
+        }
+        done.is_ok()
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 impl Copy {
     fn here() -> Self {
         Self {}
@@ -366,8 +433,16 @@ fn from_keychain() -> Stored {
         },
         Err(keyring::Error::NoEntry) => Stored::Nothing,
         Err(e) => {
-            tracing::warn!(error = %e, "could not read the vault key");
-            Stored::Refused
+            #[cfg(target_os = "linux")]
+            {
+                tracing::info!(error = %e, "no secret service answered; the vault key file is used instead");
+                Stored::Absent
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                tracing::warn!(error = %e, "could not read the vault key");
+                Stored::Refused
+            }
         }
     }
 }
@@ -466,6 +541,27 @@ mod tests {
         assert_eq!(keys.unwrap()[0], kept.unwrap());
         assert_eq!(settled(Stored::Nothing, &[], false, false).0, None);
         assert_eq!(settled(Stored::Refused, &[], true, true), (None, None, None), "a refusal is not an absence");
+    }
+
+    #[test]
+    fn a_server_with_no_credential_store_keeps_its_key_in_the_copy() {
+        let (keys, copy, kept) = settled(Stored::Absent, &[], true, false);
+        assert!(keys.is_some() && keys == copy && kept.is_none());
+        assert_eq!(settled(Stored::Absent, &[A], true, false), (Some(vec![A]), None, None));
+        assert_eq!(settled(Stored::Absent, &[], false, false).0, None, "a key nobody kept is not used");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_linux_key_file_is_this_users_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("fury-vault-{:08x}", rand::random::<u32>()));
+        let copy = Copy { path: dir.join("fury").join("vault-keys-test") };
+        assert!(copy.read().is_empty());
+        assert!(copy.write(&[A, B]) && copy.write(&[B, A]));
+        assert_eq!(copy.read(), vec![B, A]);
+        assert_eq!(std::fs::metadata(&copy.path).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
