@@ -134,17 +134,37 @@ pub const WINDOW_CHROME_KEYS: &[&str] = &["chromeWidthDelta", "chromeHeightDelta
 /// Marks a config whose window is the real one on purpose; see `WINDOW_CHROME_KEYS`.
 pub const REAL_WINDOW_MARKER: &str = "window";
 
+/// Marks a config whose GPU is this machine's on purpose; see
+/// `host_draws_persona_gpu`.
+pub const REAL_GPU_MARKER: &str = "adapter";
+
+/// Whether the GPU to report is the one that draws: a Linux persona on Linux.
+///
+/// The catalogue has one Linux machine, a server without a GPU, and Linux
+/// desktops differ too much in driver and Mesa version for a renderer string
+/// to be borrowed. So nothing is: strings, limits, extensions and WebGPU are
+/// the host's, which is what Chrome beside it reports, as a Mac persona names
+/// the host's chip (issue #56).
+pub fn host_draws_persona_gpu(config: &serde_json::Value) -> bool {
+    cfg!(target_os = "linux") && is_linux_persona(config)
+}
+
+fn is_linux_persona(config: &serde_json::Value) -> bool {
+    config["navigator"]["platform"].as_str() == Some(crate::persona::LINUX_PLATFORM)
+}
+
 /// Whether the real window frame is the one to report: a Windows persona on
-/// Windows. Read from the config's navigator.platform, which is what the page
+/// Windows, a Linux one on Linux. Read from the config's navigator.platform, which is what the page
 /// compares the frame with.
 ///
-/// Windows only, because only there was it measured (build box, 05.12.2026:
+/// Not macOS, because only on Windows was it measured first (build box, 05.12.2026:
 /// Fury's own frame 16x95 beside Google Chrome's 16x95). On macOS patch
 /// 0020's history has our build's frame at 143 px against Chrome's 87, and a
 /// Mac persona's 0x87 is what Chrome reports for any Mac window short of full
 /// screen, so the persona's stays there until a Mac is measured.
 pub fn host_draws_persona_window(config: &serde_json::Value) -> bool {
-    cfg!(target_os = "windows") && config["navigator"]["platform"].as_str() == Some("Win32")
+    (cfg!(target_os = "windows") && config["navigator"]["platform"].as_str() == Some("Win32"))
+        || host_draws_persona_gpu(config)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -318,6 +338,9 @@ impl MachineOverrides {
                 }
                 screen.insert(REAL_WINDOW_MARKER.into(), serde_json::json!("real"));
             }
+        }
+        if self.gpu.is_none() && host_draws_persona_gpu(config) {
+            config["gpu"] = serde_json::json!({ REAL_GPU_MARKER: "real" });
         }
         if self.screen.is_none() && !handset {
             if let Some(screen) = config.get_mut("screen").and_then(|s| s.as_object_mut()) {
@@ -632,6 +655,34 @@ mod tests {
             serde_json::to_string(&MachineOverrides { canvas: Some(CanvasMode::Real), ..Default::default() }).unwrap(),
             r#"{"canvas":"real"}"#
         );
+    }
+
+    #[test]
+    fn a_linux_persona_on_linux_reports_the_gpu_that_draws() {
+        let ctx = crate::persona::ProfileContext {
+            timezone: "Europe/Helsinki".into(),
+            languages: vec!["en-US".into()],
+            ui_locale: "en-US".into(),
+            geolocation: None,
+            chrome_major: 159,
+            chrome_full_version: "159.0.8154.59".into(),
+        };
+        let mut c = persona("linux-x86-64-1920x1080").derive_core_config(1, &ctx);
+        MachineOverrides::default().apply_config(&mut c);
+        if cfg!(target_os = "linux") {
+            assert_eq!(c["gpu"], serde_json::json!({ "adapter": "real" }));
+            assert_eq!(c["screen"]["window"], "real");
+        } else {
+            // Elsewhere the host's renderer names another OS, so the capture's stays.
+            assert!(c["gpu"]["webglParams"]["UNMASKED_RENDERER_WEBGL"].as_str().unwrap().contains("SwiftShader"));
+            assert_eq!(c["gpu"]["noWebgpuAdapter"], true);
+        }
+        crate::fingerprint::check_core_config(&c).unwrap_or_else(|m| panic!("{}", m.join("\n")));
+
+        // Another OS's persona keeps its GPU on every host.
+        let mut w = persona("win11-rtx4060-1920x1080").derive_core_config(1, &ctx);
+        MachineOverrides::default().apply_config(&mut w);
+        assert!(w["gpu"]["webglParams"]["UNMASKED_RENDERER_WEBGL"].as_str().unwrap().contains("RTX 4060"));
     }
 
     #[test]

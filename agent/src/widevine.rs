@@ -147,6 +147,18 @@ fn find_cdm(chrome: &Path) -> Option<PathBuf> {
     } else {
         chrome.to_path_buf()
     };
+    let library = |cdm: PathBuf| {
+        let lib = cdm.join("_platform_specific").join(platform_dir()).join(library_name());
+        lib.is_file().then_some(lib)
+    };
+    // Linux Chrome has no version directory: the CDM is beside the browser.
+    // Missed until 28.12.2026, when a server with Chrome 159 on it was told its
+    // CDM was not where it should be.
+    if !cfg!(any(target_os = "macos", target_os = "windows")) {
+        if let Some(lib) = library(chrome.join("WidevineCdm")) {
+            return Some(lib);
+        }
+    }
     let mut found: Vec<PathBuf> = Vec::new();
     let entries = std::fs::read_dir(&versions).ok()?;
     for entry in entries.flatten() {
@@ -155,10 +167,7 @@ fn find_cdm(chrome: &Path) -> Option<PathBuf> {
         } else {
             entry.path().join("WidevineCdm")
         };
-        let lib = dir.join("_platform_specific").join(platform_dir()).join(library_name());
-        if lib.is_file() {
-            found.push(lib);
-        }
+        found.extend(library(dir));
     }
     // Newest version directory last, so take the last one sorted.
     found.sort();
@@ -194,6 +203,41 @@ pub fn stage_into_profile(user_data_dir: &Path) -> Result<Staged, StageError> {
         .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.'))
         .ok_or_else(|| StageError::NoCdm(chrome.clone()))?;
     stage_from(&chrome, from, &user_data_dir.join("WidevineCdm").join(version))
+}
+
+/// Point a profile at Chrome's own CDM, the way the component updater points it
+/// at a downloaded one: `WidevineCdm/latest-component-updated-widevine-cdm`.
+///
+/// Linux registers the CDM before the zygote is locked down, and our core
+/// (`bundle_widevine_cdm = false`) looks only at this file: a copy beside the
+/// core is never read there. Without it the first launch of every profile
+/// refuses com.widevine.alpha, even after the updater has fetched one, until a
+/// restart. A hint that still leads somewhere is the updater's and stays.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn hint_in_profile(user_data_dir: &Path) -> Result<PathBuf, StageError> {
+    let hint = user_data_dir.join("WidevineCdm/latest-component-updated-widevine-cdm");
+    let kept = std::fs::read(&hint)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v["Path"].as_str().map(PathBuf::from))
+        .filter(|p| p.join("manifest.json").is_file());
+    if let Some(p) = kept {
+        return Ok(p);
+    }
+    let (chrome, lib) = chrome_cdm()?;
+    let root = lib
+        .ancestors()
+        .nth(3)
+        .filter(|r| r.join("manifest.json").is_file())
+        .ok_or(StageError::NoCdm(chrome))?
+        .to_path_buf();
+    write_hint(&hint, &root)?;
+    Ok(root)
+}
+
+fn write_hint(hint: &Path, root: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(hint.parent().unwrap())?;
+    std::fs::write(hint, serde_json::json!({ "Path": root }).to_string())
 }
 
 /// The installed Chrome and the CDM library inside it.
@@ -264,11 +308,11 @@ fn stage_from(chrome: &Path, from: PathBuf, dest_root: &Path) -> Result<Staged, 
 }
 
 /// Where the CDM belongs beside a given core binary: the core's own
-/// directory on Windows and Linux. None on macOS, where writing into the
-/// signed bundle is what made Gatekeeper call it damaged; profiles get it
-/// from `stage_into_profile` there.
+/// directory on Windows. None on macOS, where writing into the signed bundle
+/// is what made Gatekeeper call it damaged, and on Linux, where nothing reads
+/// it there; profiles get it from `stage_into_profile` and `hint_in_profile`.
 pub fn destination_for(core: &Path) -> Option<PathBuf> {
-    if cfg!(target_os = "macos") {
+    if !cfg!(windows) {
         return None;
     }
     bundle_destination_for(core)
@@ -303,6 +347,26 @@ fn bundle_destination_for(core: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_chrome_keeps_its_cdm_beside_the_browser() {
+        let chrome = std::env::temp_dir().join(format!("fury-cdm-{:08x}", rand::random::<u32>()));
+        let dir = chrome.join("WidevineCdm/_platform_specific").join(platform_dir());
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(find_cdm(&chrome).is_none());
+        std::fs::write(dir.join(library_name()), b"cdm").unwrap();
+        assert_eq!(find_cdm(&chrome).unwrap(), dir.join(library_name()));
+
+        // The updater's hint is left alone while it leads somewhere.
+        let root = chrome.join("WidevineCdm");
+        std::fs::write(root.join("manifest.json"), b"{}").unwrap();
+        let profile = chrome.join("profile");
+        let hint = profile.join("WidevineCdm/latest-component-updated-widevine-cdm");
+        write_hint(&hint, &root).unwrap();
+        assert_eq!(hint_in_profile(&profile).unwrap(), root);
+        std::fs::remove_dir_all(chrome).unwrap();
+    }
 
     #[test]
     fn the_platform_directory_is_the_one_chromium_looks_in() {

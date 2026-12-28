@@ -33,6 +33,12 @@ use crate::persona::Persona;
 
 const MACOS_BASE: &str = include_str!("../../shared/personas/macos-15-m-series-1728x1117.json");
 const WINDOWS_BASE: &str = include_str!("../../shared/personas/windows-11-rtx4060-1920x1080.json");
+/// Real Google Chrome 159 on Ubuntu 24.04, 28.12.2026: a two-core server with
+/// no GPU and no desktop, a virtual 1920x1080 screen, SwiftShader asked for by
+/// flag (without it that Chrome has no WebGL). On a Linux host the GPU, screen,
+/// cores and memory are the host's own (overrides.rs `host_draws_persona_gpu`,
+/// the agent's `fit_to_host`), so what this file decides there is the OS.
+const LINUX_BASE: &str = include_str!("../../shared/personas/linux-x86-64-1920x1080.json");
 
 /// One real machine, as a delta from its family's measured base.
 struct Variant {
@@ -474,12 +480,14 @@ pub fn pick_weighted(roll: u64) -> Persona {
 }
 
 /// The operating system this build runs on, spelled as `PersonaOs::name`
-/// spells it; None where there are no desktop personas for it (Linux).
+/// spells it; None where there are no desktop personas for it.
 pub fn host_os() -> Option<&'static str> {
     if cfg!(target_os = "macos") {
         Some("macOS")
     } else if cfg!(windows) {
         Some("Windows")
+    } else if cfg!(target_os = "linux") {
+        Some("Linux")
     } else {
         None
     }
@@ -545,6 +553,7 @@ pub fn all() -> Vec<Persona> {
     for v in WINDOWS {
         out.push(expand(&win, v, Family::Windows));
     }
+    out.push(serde_json::from_str(LINUX_BASE).expect("Linux base persona parses"));
     // Contributed machines, whole: these are not deltas from a base but a
     // capture of one real machine each, with `source: "capture"` set by the
     // converter. A file that fails to parse is skipped here and caught by CI
@@ -733,6 +742,10 @@ mod tests {
     #[test]
     fn a_screen_never_claims_more_usable_space_than_it_has() {
         for p in all() {
+            // The Linux machine is a server: a virtual screen and no panel.
+            if p.os.name == "Linux" {
+                continue;
+            }
             // A phone may leave its whole screen to the page: the Huawei P30
             // reported availHeight equal to height (28.10.2026).
             assert!(
@@ -809,7 +822,7 @@ mod tests {
 
     #[test]
     fn a_profile_made_here_gets_a_machine_of_this_os() {
-        for os in ["macOS", "Windows"] {
+        for os in ["macOS", "Windows", "Linux"] {
             let mut seen = std::collections::HashSet::new();
             for i in 0..2_000u64 {
                 let roll = i.wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -823,7 +836,7 @@ mod tests {
         }
         // No OS to match, or one with no machines: the whole catalogue.
         assert_eq!(pick_weighted_on(42, None).id, pick_weighted(42).id);
-        assert_eq!(pick_weighted_on(42, Some("Linux")).id, pick_weighted(42).id);
+        assert_eq!(pick_weighted_on(42, Some("BeOS")).id, pick_weighted(42).id);
     }
 
     #[test]

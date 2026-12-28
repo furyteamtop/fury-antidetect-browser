@@ -613,7 +613,7 @@ async fn create(agent: &Arc<crate::ipc::Agent>, p: &serde_json::Value) -> anyhow
         }
     } else if let Some(os) = text_of(p, "os") {
         let os = os.to_lowercase();
-        let named = if os.contains("win") { "Windows" } else if os.contains("mac") { "macOS" } else if os.contains("android") { "Android" } else { "" };
+        let named = if os.contains("win") { "Windows" } else if os.contains("mac") { "macOS" } else if os.contains("android") { "Android" } else if os.contains("linux") { "Linux" } else { "" };
         if host.is_some_and(|h| !named.is_empty() && h != named) {
             other_os = Some(named.to_string());
         }

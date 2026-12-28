@@ -73,6 +73,10 @@ const WINDOWS_ONLY: &[&str] = &[
     "Cascadia Code", "Cascadia Mono", "Yu Mincho", "Leelawadee",
 ];
 
+/// Families fontconfig answers for on any Linux desktop, with the metric twins
+/// Liberation ships. A Linux Chrome draws these, so they are not hidden.
+const LINUX_ALIASED: &[&str] = &["Helvetica", "Times", "Courier"];
+
 /// What a persona of `os` with `present` fonts hides: probed and absent, plus
 /// the other OS's own families. Sorted, so the config is stable.
 pub fn hidden(os: &str, present: &[String]) -> Vec<String> {
@@ -83,6 +87,12 @@ pub fn hidden(os: &str, present: &[String]) -> Vec<String> {
         "Windows" => MAC_ONLY.to_vec(),
         "macOS" => WINDOWS_ONLY.to_vec(),
         "Android" => MAC_ONLY.iter().chain(WINDOWS_ONLY).copied().collect(),
+        "Linux" => MAC_ONLY
+            .iter()
+            .filter(|f| !LINUX_ALIASED.contains(f))
+            .chain(WINDOWS_ONLY)
+            .copied()
+            .collect(),
         _ => Vec::new(),
     };
     let mut out: Vec<String> = PROBED
@@ -143,6 +153,18 @@ mod tests {
             assert!(h.iter().any(|x| x == gone), "{gone} not hidden on Android");
         }
         assert!(!h.iter().any(|x| x == "Roboto"));
+    }
+
+    #[test]
+    fn a_linux_persona_hides_both_desktops_but_not_what_fontconfig_aliases() {
+        let present: Vec<String> = ["Arial", "Times New Roman"].iter().map(|s| s.to_string()).collect();
+        let h = hidden("Linux", &present);
+        for gone in ["Segoe UI", "SimSun", "Menlo", "PingFang SC"] {
+            assert!(h.iter().any(|x| x == gone), "{gone} not hidden on Linux");
+        }
+        for kept in ["Arial", "Helvetica", "Times", "Courier"] {
+            assert!(!h.iter().any(|x| x == kept), "{kept} hidden on Linux");
+        }
     }
 
     #[test]

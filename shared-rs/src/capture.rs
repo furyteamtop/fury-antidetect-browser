@@ -126,6 +126,8 @@ pub fn from_capture(dump: &Value, id: &str, weight: f64) -> Result<Value, String
             "Windows".into()
         } else if ua.contains("Android") {
             "Android".into()
+        } else if platform.starts_with("Linux") {
+            "Linux".into()
         } else {
             "macOS".into()
         }
@@ -145,6 +147,10 @@ pub fn from_capture(dump: &Value, id: &str, weight: f64) -> Result<Value, String
     // message names the capture rather than the file it produced.
     let mac = ch_platform == "macOS";
     let android = ch_platform == "Android";
+    let linux = ch_platform == "Linux";
+    if linux && renderer.contains("Direct3D") {
+        return Err(format!("capture claims Linux with a Direct3D renderer: {renderer}"));
+    }
     if android && (renderer.contains("Direct3D") || renderer.contains("Metal")) {
         return Err(format!("capture claims Android with a desktop renderer: {renderer}"));
     }
@@ -288,7 +294,7 @@ pub fn from_capture(dump: &Value, id: &str, weight: f64) -> Result<Value, String
     // Windows 10 machine (see PersonaOs::display_version).
     let platform_version = s(dump, "clientHints.platformVersion").unwrap_or_default();
     let os_version = match crate::persona::windows_release(&platform_version) {
-        Some(release) if !mac && !android => release.to_string(),
+        Some(release) if !mac && !android && !linux => release.to_string(),
         _ => platform_version,
     };
 
@@ -298,7 +304,7 @@ pub fn from_capture(dump: &Value, id: &str, weight: f64) -> Result<Value, String
         // NOT "measured". See the module comment.
         "source": "capture",
         "os": {
-            "name": if mac { "macOS" } else if android { "Android" } else { "Windows" },
+            "name": if mac { "macOS" } else if android { "Android" } else if linux { "Linux" } else { "Windows" },
             "version": os_version,
             "arch": if android { "arm64".to_string() } else { s(dump, "clientHints.architecture").unwrap_or_else(|| "x86".into()) },
             "user_agent_template": ua_template(&ua),

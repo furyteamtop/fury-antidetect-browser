@@ -28,7 +28,7 @@
       "required": ["name", "version", "arch"],
       "additionalProperties": false,
       "properties": {
-        "name": { "enum": ["Windows", "macOS"] },
+        "name": { "enum": ["Windows", "macOS", "Linux"] },
         "version": { "type": "string" },
         "build": { "type": "string" },
         "arch": { "enum": ["x86_64", "arm64"] }

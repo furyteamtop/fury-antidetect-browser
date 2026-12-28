@@ -102,7 +102,7 @@ pub struct PersonaMobile {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PersonaOs {
-    /// "Windows" | "macOS" | "Android"
+    /// "Windows" | "macOS" | "Linux" | "Android"
     pub name: String,
     pub version: String,
     /// "x86_64" | "arm64"
@@ -110,7 +110,7 @@ pub struct PersonaOs {
     /// The UA string template, with {CHROME_MAJOR} substituted at derive time
     /// so a persona survives a Chromium uprev without being rewritten.
     pub user_agent_template: String,
-    /// navigator.platform: "Win32", "MacIntel", or "Linux armv81" and its
+    /// navigator.platform: "Win32", "MacIntel", "Linux x86_64", or "Linux armv81" and its
     /// siblings on Android (see `ANDROID_PLATFORMS`).
     pub platform: String,
     /// Sec-CH-UA-Platform.
@@ -392,6 +392,9 @@ pub fn chrome_brand_list(major: u32, version: &str, full: bool) -> Vec<String> {
 /// own captures (docs/18, step 6); the list only refuses what no phone says.
 pub const ANDROID_PLATFORMS: &[&str] =
     &["Linux armv81", "Linux armv8l", "Linux armv7l", "Linux aarch64"];
+
+/// navigator.platform on desktop Linux: Chrome is only published for x86-64.
+pub const LINUX_PLATFORM: &str = "Linux x86_64";
 
 /// Driver families that ship in Android handsets. A renderer naming none of
 /// them is a desktop GPU wearing a phone.
@@ -804,9 +807,10 @@ impl Persona {
         let mut errs = Vec::new();
         let is_mac = self.os.name == "macOS";
         let is_win = self.os.name == "Windows";
+        let is_linux = self.os.name == "Linux";
         let is_android = self.is_android();
 
-        if !is_mac && !is_win && !is_android {
+        if !is_mac && !is_win && !is_linux && !is_android {
             errs.push(format!("unknown os.name {:?}", self.os.name));
         }
 
@@ -818,7 +822,13 @@ impl Persona {
                 ));
             }
         } else {
-            let expected_platform = if is_mac { "MacIntel" } else { "Win32" };
+            let expected_platform = if is_mac {
+                "MacIntel"
+            } else if is_linux {
+                LINUX_PLATFORM
+            } else {
+                "Win32"
+            };
             if self.os.platform != expected_platform {
                 errs.push(format!(
                     "os.platform {:?} does not match os.name {:?} (expected {expected_platform:?})",
@@ -845,6 +855,12 @@ impl Persona {
         }
         if is_win && r.contains("Metal") {
             errs.push(format!("Windows persona with a Metal renderer: {r}"));
+        }
+        if is_linux && (r.contains("Direct3D") || r.contains("Metal")) {
+            errs.push(format!("Linux persona with another OS's renderer: {r}"));
+        }
+        if is_linux && !self.os.user_agent_template.contains("X11; Linux x86_64") {
+            errs.push("the user agent of a Linux persona does not say X11; Linux x86_64".into());
         }
         // ANGLE's D3D11 backend always writes the PCI device id after the
         // adapter's name: "NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11"

@@ -226,7 +226,7 @@ async fn cmd_launch(args: &[String]) -> anyhow::Result<()> {
     // As a profile launched from the app would, unless --keep-chip says to
     // measure the persona's own chip and cores (issue #56).
     if !args.iter().any(|a| a == "--keep-chip") {
-        crate::personas::fit_to_host(&mut persona, false);
+        crate::personas::fit_to_host(&mut persona, Default::default());
     }
     let seed: u64 = opt("--seed").map_or(Ok(1), |s| s.parse())?;
 

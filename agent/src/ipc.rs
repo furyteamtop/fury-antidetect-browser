@@ -420,10 +420,11 @@ impl Agent {
         // about 19 MB, it is idempotent, and doing it while a user waits for a
         // profile to open would be felt.
         //
-        // Not on macOS: there each profile gets it in its own directory at
-        // launch (launcher::spawn), because writing into the signed core is
-        // what made Gatekeeper call it damaged (widevine.rs).
-        if let Some(core) = crate::core_binary().filter(|_| !cfg!(target_os = "macos")) {
+        // Windows only: elsewhere each profile gets it at launch
+        // (launcher::spawn). Writing into the signed core is what made
+        // Gatekeeper call it damaged, and a Linux core reads none beside
+        // itself (widevine.rs).
+        if let Some(core) = crate::core_binary().filter(|_| cfg!(windows)) {
             match crate::widevine::destination_for(&core) {
                 Some(dest) => match crate::widevine::stage(&dest) {
                     Ok(s) => tracing::info!(
@@ -2311,7 +2312,8 @@ impl Agent {
                     Some(o) if o.to_lowercase().contains("win") => Some("Windows"),
                     Some(o) if o.to_lowercase().contains("mac") => Some("macOS"),
                     Some(o) if o.to_lowercase().contains("android") => Some("Android"),
-                    Some(o) => anyhow::bail!("os {o:?}: say windows, macos or android"),
+                    Some(o) if o.to_lowercase().contains("linux") => Some("Linux"),
+                    Some(o) => anyhow::bail!("os {o:?}: say windows, macos, linux or android"),
                 };
 
                 let mut made = Vec::new();
@@ -2681,7 +2683,7 @@ impl Agent {
             "profile.preview" => {
                 let mut base = crate::personas::load(&str_param(&params, "persona_id")?)?;
                 // "As the machine has it" names what this Mac will report.
-                crate::personas::fit_to_host(&mut base, false);
+                crate::personas::fit_to_host(&mut base, Default::default());
                 let catalogue = crate::personas::all();
                 let mut overrides: fury_shared::overrides::MachineOverrides = params
                     .get("overrides")
@@ -2705,7 +2707,7 @@ impl Agent {
                     Ok(p) => (p, Vec::new()),
                     Err(errs) => (base.clone(), errs),
                 };
-                crate::personas::fit_to_host(&mut persona, overrides.cores.is_some());
+                crate::personas::fit_to_host(&mut persona, (&overrides).into());
                 let seed = params.get("fp_seed").and_then(|v| v.as_i64()).unwrap_or(1);
                 let languages: Vec<String> = params
                     .get("languages")
@@ -3697,7 +3699,7 @@ impl Agent {
                     errs.join("\n  ")
                 )
             })?;
-        crate::personas::fit_to_host(&mut persona, profile.overrides.cores.is_some());
+        crate::personas::fit_to_host(&mut persona, (&profile.overrides).into());
         if let Err(errs) = persona.validate() {
             anyhow::bail!(
                 "persona {} is inconsistent and would stand out:\n  {}",
@@ -4412,7 +4414,7 @@ fn quiet_config(profile: &Profile) -> anyhow::Result<(serde_json::Value, String)
                 errs.join("\n  ")
             )
         })?;
-    crate::personas::fit_to_host(&mut persona, profile.overrides.cores.is_some());
+    crate::personas::fit_to_host(&mut persona, (&profile.overrides).into());
     let mut ctx = fury_shared::persona::ProfileContext {
         timezone: "UTC".into(),
         languages: vec!["en-US".into(), "en".into()],

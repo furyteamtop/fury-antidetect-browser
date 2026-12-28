@@ -35,7 +35,7 @@ pub struct FingerprintConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OsSpec {
-    /// "Windows" | "macOS" | "Android"
+    /// "Windows" | "macOS" | "Linux" | "Android"
     pub name: String,
     pub version: String,
     /// "x86_64" | "arm64"
@@ -236,7 +236,13 @@ impl FingerprintConfig {
                 bad(format!("Android profile reports a desktop renderer: {r}"));
             }
         }
-        let expected_platform = if is_mac { "MacIntel" } else { "Win32" };
+        let expected_platform = if is_mac {
+            "MacIntel"
+        } else if self.os.name == "Linux" {
+            crate::persona::LINUX_PLATFORM
+        } else {
+            "Win32"
+        };
         if !is_android && self.navigator.platform != expected_platform {
             bad(format!(
                 "navigator.platform '{}' does not match OS '{}' (expected '{}')",
@@ -665,6 +671,7 @@ pub fn check_core_config(config: &serde_json::Value) -> Result<(), Vec<String>> 
     let real_rects = lookup(config, "noise.clientRects").and_then(|v| v.as_str()) == Some("real");
     let real_screen = lookup(config, "screen.size").and_then(|v| v.as_str()) == Some("real");
     let real_window = lookup(config, "screen.window").and_then(|v| v.as_str()) == Some("real");
+    let real_gpu = lookup(config, "gpu.adapter").and_then(|v| v.as_str()) == Some("real");
 
     let missing: Vec<String> = CORE_CONFIG_KEYS
         .iter()
@@ -678,6 +685,7 @@ pub fn check_core_config(config: &serde_json::Value) -> Result<(), Vec<String>> 
             !(real_window
                 && crate::overrides::WINDOW_CHROME_KEYS.iter().any(|k| path.strip_prefix("screen.") == Some(*k)))
         })
+        .filter(|path| !(real_gpu && path.starts_with("gpu.")))
         .filter(|path| match path.strip_suffix('.') {
             // A prefix the core completes at runtime: what must be there is an
             // object with something in it. An empty one reads exactly like a

@@ -49,19 +49,65 @@ pub fn host_chip() -> Option<&'static str> {
 ///
 /// Every place that turns a persona into a core config goes through here, so
 /// the preview shows what the launch will claim.
-pub fn fit_to_host(p: &mut Persona, cores_pinned: bool) {
+///
+/// A Linux persona on Linux reports this machine's cores and memory for the
+/// same reason; its GPU is left to the core (overrides.rs,
+/// `host_draws_persona_gpu`).
+pub fn fit_to_host(p: &mut Persona, pinned: Pinned) {
+    if cfg!(target_os = "linux") && p.os.name == "Linux" {
+        if let Some(n) = host_cores().filter(|_| !pinned.cores) {
+            p.cpu.cores = n;
+        }
+        if let Some(gb) = host_memory_gb().filter(|_| !pinned.memory) {
+            p.memory_gb = gb;
+        }
+        return;
+    }
     let Some(chip) = host_chip() else { return };
     if p.os.name != "macOS" {
         return;
     }
     p.name_the_host_chip(chip);
-    if !cores_pinned {
-        if let Some(n) = std::thread::available_parallelism().ok().map(|n| n.get() as u32) {
-            if n % 2 == 0 && n <= 128 {
-                p.cpu.cores = n;
-            }
+    if !pinned.cores {
+        if let Some(n) = host_cores() {
+            p.cpu.cores = n;
         }
     }
+}
+
+/// What the profile chose for itself, which the host must not replace.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Pinned {
+    pub cores: bool,
+    pub memory: bool,
+}
+
+impl From<&fury_shared::overrides::MachineOverrides> for Pinned {
+    fn from(o: &fury_shared::overrides::MachineOverrides) -> Self {
+        Self { cores: o.cores.is_some(), memory: o.memory_gb.is_some() }
+    }
+}
+
+/// This machine's core count, where it is one `Persona::validate` accepts.
+fn host_cores() -> Option<u32> {
+    let n = std::thread::available_parallelism().ok()?.get() as u32;
+    (n % 2 == 0 && n <= 128).then_some(n)
+}
+
+/// This machine's memory as navigator.deviceMemory gives it.
+fn host_memory_gb() -> Option<u32> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kb: u64 = info.lines().find_map(|l| l.strip_prefix("MemTotal:"))?.split_whitespace().next()?.parse().ok()?;
+    Some(device_memory_gb(kb / 1024))
+}
+
+/// Blink's rounding (approximated_device_memory.cc): the nearer power of two,
+/// kept between the 2 and 32 GB that Chrome 159 reports on a desktop.
+fn device_memory_gb(mb: u64) -> u32 {
+    let mb = mb.max(1);
+    let lower = 1u64 << mb.ilog2();
+    let nearest = if mb - lower <= 2 * lower - mb { lower } else { 2 * lower };
+    (nearest / 1024).clamp(2, 32) as u32
 }
 
 /// What the interface shows in a persona picker.
@@ -91,11 +137,12 @@ pub fn catalogue() -> Vec<PersonaSummary> {
     personas
         .into_iter()
         .map(|mut p| {
-            fit_to_host(&mut p, false);
+            fit_to_host(&mut p, Pinned::default());
             p
         })
         .map(|p| PersonaSummary {
-            os: format!("{} {}", p.os.name, p.os.display_version()),
+            // Chrome on Linux names no version, and neither does its persona.
+            os: format!("{} {}", p.os.name, p.os.display_version()).trim_end().to_string(),
             gpu: p.gpu.webgl_renderer.clone(),
             screen: format!("{}×{}", p.screen.width, p.screen.height),
             weight: p.weight,
@@ -214,7 +261,7 @@ mod tests {
         let cores = std::thread::available_parallelism().unwrap().get() as u32;
         for mut p in all() {
             let was = p.clone();
-            fit_to_host(&mut p, false);
+            fit_to_host(&mut p, Pinned::default());
             p.validate().unwrap_or_else(|e| panic!("{}: {e:?}", p.id));
             if p.os.name == "macOS" {
                 assert!(p.gpu.webgl_renderer.contains(&format!("Metal Renderer: {chip},")), "{}", p.gpu.webgl_renderer);
@@ -222,12 +269,36 @@ mod tests {
                     assert_eq!(p.cpu.cores, cores, "{}", p.id);
                 }
                 let mut pinned = was.clone();
-                fit_to_host(&mut pinned, true);
+                fit_to_host(&mut pinned, Pinned { cores: true, memory: true });
                 assert_eq!(pinned.cpu.cores, was.cpu.cores, "a pinned count stays");
             } else {
                 assert_eq!(serde_json::to_value(&p).unwrap(), serde_json::to_value(&was).unwrap(), "{}", p.id);
             }
         }
+    }
+
+    #[test]
+    fn memory_is_rounded_the_way_blink_does() {
+        // 3814 MB is the server the Linux persona was measured on: Chrome said 4.
+        for (mb, gb) in [(900, 2), (3814, 4), (7900, 8), (12288, 8), (12289, 16), (257_000, 32)] {
+            assert_eq!(device_memory_gb(mb), gb, "{mb} MB");
+        }
+    }
+
+    #[test]
+    fn a_linux_persona_on_linux_reports_the_machine_unless_pinned() {
+        if !cfg!(target_os = "linux") {
+            return;
+        }
+        let was = load("linux-x86-64-1920x1080").unwrap();
+        let mut p = was.clone();
+        fit_to_host(&mut p, Pinned::default());
+        p.validate().unwrap();
+        assert_eq!(p.cpu.cores, host_cores().unwrap_or(was.cpu.cores));
+        assert_eq!(Some(p.memory_gb), host_memory_gb());
+        let mut kept = was.clone();
+        fit_to_host(&mut kept, Pinned { cores: true, memory: true });
+        assert_eq!((kept.cpu.cores, kept.memory_gb), (was.cpu.cores, was.memory_gb));
     }
 
     #[test]

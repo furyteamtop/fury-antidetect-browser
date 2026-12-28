@@ -311,7 +311,13 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
     // shaders outside a GPU's own isolation; the sandbox stays on.
     #[cfg(target_os = "linux")]
     if !has_gpu() {
-        args.extend(SOFTWARE_GPU.iter().map(|s| (*s).to_string()));
+        args.extend(SOFTWARE_GL.iter().map(|s| (*s).to_string()));
+        // A Linux persona reports this machine, and Chrome here has no WebGPU
+        // adapter (measured 28.12.2026). The flag also puts Chromium's
+        // "unsupported command-line flag" bar into every window, 56 px of it.
+        if spec.config["gpu"]["adapter"].as_str() != Some("real") {
+            args.extend(SOFTWARE_WEBGPU.iter().map(|s| (*s).to_string()));
+        }
     }
 
     // Extensions, through one switch.
@@ -413,20 +419,32 @@ pub fn build_args(spec: &LaunchSpec) -> Vec<String> {
 }
 
 #[cfg(target_os = "linux")]
-const SOFTWARE_GPU: &[&str] = &[
+const SOFTWARE_GL: &[&str] = &[
     "--use-angle=swiftshader",
     "--enable-unsafe-swiftshader",
+];
+#[cfg(target_os = "linux")]
+const SOFTWARE_WEBGPU: &[&str] = &[
     "--enable-unsafe-webgpu",
     "--use-webgpu-adapter=swiftshader",
 ];
 
-/// Whether this user can reach a GPU: a render node that opens. A virtual
-/// machine's display adapter is a card without one, and a node this user may
-/// not open is no GPU to a browser this user runs.
+/// Whether this user can reach a GPU: a render node of a GPU maker's that
+/// opens. A node this user may not open is no GPU to a browser this user runs,
+/// and one alone proves nothing: a Hetzner VPS has renderD128 on a virtio
+/// display adapter (1af4:1050) that draws no 3D, and root can open it
+/// (28.12.2026).
 #[cfg(target_os = "linux")]
 fn has_gpu() -> bool {
     std::fs::read_dir("/dev/dri").into_iter().flatten().flatten().any(|e| {
-        e.file_name().to_string_lossy().starts_with("renderD")
+        let name = e.file_name();
+        let vendor = std::fs::read_to_string(
+            std::path::Path::new("/sys/class/drm").join(&name).join("device/vendor"),
+        )
+        .unwrap_or_default();
+        name.to_string_lossy().starts_with("renderD")
+            // AMD, NVIDIA, Intel.
+            && ["0x1002", "0x10de", "0x8086"].contains(&vendor.trim())
             && std::fs::OpenOptions::new().read(true).write(true).open(e.path()).is_ok()
     })
 }
@@ -464,9 +482,14 @@ fn headless_screen_info(
         // headless Chrome's own 800x600 is a screen no desktop has. The size
         // most Windows desktops report, or a MacBook's, by the persona.
         cfg!(target_os = "linux").then(|| {
-            let mac = config["navigator"]["platform"].as_str() == Some("MacIntel");
+            let platform = config["navigator"]["platform"].as_str();
             let (width, height, device_pixel_ratio, work_top, work_bottom) =
-                if mac { (1728, 1117, 2.0, 33, 0) } else { (1920, 1080, 1.0, 0, 48) };
+                match platform {
+                    Some("MacIntel") => (1728, 1117, 2.0, 33, 0),
+                    // What Chrome reads on a server's virtual screen: no panel.
+                    Some(fury_shared::persona::LINUX_PLATFORM) => (1920, 1080, 1.0, 0, 0),
+                    _ => (1920, 1080, 1.0, 0, 48),
+                };
             fury_platform::display::Monitor {
                 width, height, device_pixel_ratio, work_left: 0, work_top, work_right: 0, work_bottom,
             }
@@ -516,6 +539,11 @@ pub fn spawn(spec: &LaunchSpec) -> Result<std::process::Child, LaunchError> {
                  requestMediaKeySystemAccess will refuse where real Chrome accepts"
             ),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    if let Err(e) = crate::widevine::hint_in_profile(spec.user_data_dir) {
+        tracing::warn!(error = %e, "no Widevine CDM for this profile until the browser downloads one");
     }
 
     // After the CDM: both are best effort, and neither may stop a launch.
