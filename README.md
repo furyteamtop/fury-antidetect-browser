@@ -63,7 +63,8 @@ every Chrome release: **USDT (TRC20)** `TNvKC6tXKtsxA4tDrjU86zbmwMGuxfmatq`
 > com.apple.quarantine /Applications/Fury.app` once; [docs/15](docs/15-install.md)
 > walks through both.
 >
-> **Linux** is not a target. See the table at the bottom.
+> **Linux** is for servers: a `.deb` with the command line, the Local API and
+> MCP, and no window. How to install it is in [docs/15](docs/15-install.md).
 >
 > Everything that is *not* done is listed at the bottom, honestly.
 
@@ -312,7 +313,7 @@ row says why the alternative is worse.
 
 | | |
 |---|---|
-| Linux | not a target, and this is a decision rather than a gap. The Rust still compiles there so CI and contributors can run the suite; there is no Linux release, no Linux core config and no plan for one. Shipping a third platform nobody tests would be a claim, not a port |
+| A window on Linux | not yet. The agent and the core run there from the command line, the Local API and MCP; the profile manager is neither built nor tested on Linux |
 | WebRTC through the proxy | no. The relay is TCP; patch 0070 puts the browser in the state a real Chrome reaches under the enterprise `WebRTCIPHandlingPolicy` — no ICE candidates at all — rather than let a peer connection go around the proxy and hand the page the real address |
 | Hiding CDP from a timing check | no, and now known to be unclosable rather than merely undone. Split into its two parts ([cdp-timing.py](tools/detect-suite/cdp-timing.py)): attaching costs nothing, `Runtime.enable` costs a fixed 2.7x plus more as the logged object grows. A patch can remove the size half — preview generation — and not the fixed half, which is the message reaching the frontend at all. Real Chrome measures the same. The control that works is `cdp: false`, which is the default |
 | Updates | one button, never on its own. Since 0.2.18 the application asks GitHub for a new release at start and every six hours and shows a bar; Settings → About turns the check off. From 0.3.0 the bar's **Update** downloads the new version, checks its signature against the project's key, installs it and restarts; it refuses while profiles are open, and a file without that signature is never installed. The request goes from this machine's address, not a profile's proxy. How it is kept safe: [docs/15](docs/15-install.md) |

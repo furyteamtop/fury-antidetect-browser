@@ -193,13 +193,76 @@ working browser without DRM, and a site that checks for it will notice.
 
 ## Linux
 
-Not a target. This is a decision rather than a gap, and it is worth stating
-plainly because an earlier version of this page promised a Linux release.
+For servers and automation: the command line, the Local API and MCP. There is no
+window for managing profiles on Linux yet. It needs Ubuntu 24.04 or newer, or
+Debian 13, an x86-64 processor and about 1 GB of free memory per open profile.
+Tested on Ubuntu 24.04 on a server with no GPU; not on a computer with one.
 
-The Rust still compiles on Linux — CI runs there and contributors can run the
-test suite — but there is no packaged release, no build configuration for the
-core, and no plan for one. Two platforms that get tested are worth more than
-three where one is a guess.
+### 1. Install the package
+
+Download `fury-browser_<version>_amd64.deb` from the releases page and install
+it with the libraries it needs:
+
+```bash
+sudo apt install ./fury-browser_*_amd64.deb
+```
+
+It holds both the agent and the browser core; there is nothing else to download.
+It adds an AppArmor rule, `/etc/apparmor.d/fury-browser`: since 23.10 Ubuntu
+stops programs from creating the namespaces a browser's sandbox is made of, and
+the rule allows that to one file, `/opt/fury/Fury/chrome`.
+
+### 2. Have an ordinary user
+
+Chromium does not run as root. A separate user:
+
+```bash
+sudo adduser --disabled-password --gecos "" fury
+```
+
+### 3. Start the agent with the Local API
+
+The service runs as that user and stays after you leave SSH:
+
+```bash
+sudo loginctl enable-linger fury
+sudo -u fury sh -c 'mkdir -p ~/.config/fury && echo FURY_API_PORT=35000 > ~/.config/fury/agent.env'
+sudo systemctl --user -M fury@ enable --now fury-agent
+```
+
+The port listens on this machine only. The token for requests is in
+`/home/fury/.local/share/fury/api-token`.
+
+### 4. Create a profile and open it
+
+```bash
+sudo -iu fury
+T=$(cat ~/.local/share/fury/api-token)
+api() { curl -s -H "Authorization: Bearer $T" -H 'Content-Type: application/json' "$@"; echo; }
+api -X POST localhost:35000/v1/profiles -d '{"name": "first"}'
+api -X POST localhost:35000/v1/profiles/update -d '{"id": "ID", "proxy_line": "http://user:pass@host:port"}'
+api -X POST localhost:35000/v1/profiles/start -d '{"id": "ID", "headless": true, "cdp": true}'
+api -X POST localhost:35000/v1/profiles/stop -d '{"id": "ID"}'
+```
+
+The first answer carries the `ID`. A profile does not open without a proxy. With
+`"headless": true` no screen is needed; for ordinary windows on a server without
+a monitor, install `xvfb` and set `DISPLAY` in `agent.env`. Every request is in
+[examples/](../examples/).
+
+**Persona.** New profiles on Linux get a Linux machine, with the real GPU,
+screen, cores and memory. A Windows profile can be made, but fingerprint.com
+names it an anti-detect browser. On a server with no GPU the graphics are
+software, and some checkers say so, as they do about Chrome there.
+
+**Widevine** comes from an installed Google Chrome. Without one, DRM sites do
+not play until the browser has downloaded the module itself. What the module
+sends a site in a license request on Linux has not been measured: on Windows and
+macOS Fury keeps it from sending the device's identifier in the clear, and
+Chromium has no such means on Linux.
+
+**To remove it:** `sudo apt remove fury-browser`. The AppArmor rule goes with
+the package; profiles stay in `~/.local/share/fury`.
 
 ## Where things are kept
 

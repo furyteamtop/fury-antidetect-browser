@@ -1,0 +1,13 @@
+[Unit]
+Description=Fury agent: profiles, proxies and the Local API
+
+[Service]
+ExecStart=/usr/bin/fury-agent serve
+# FURY_API_PORT=35000 here turns the Local API on.
+EnvironmentFile=-%h/.config/fury/agent.env
+Restart=on-failure
+# Closing browsers writes their cookies out.
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,12 @@
+# Lets Fury's browser create the user namespaces its sandbox is made of, which
+# Ubuntu 23.10 and later refuse to a program without a profile of its own.
+# Nothing else is granted or taken away; /etc/apparmor.d/chrome does the same
+# for Google Chrome. The path is root's, so no other program can use it.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile fury-browser /opt/fury/Fury/chrome flags=(unconfined) {
+  userns,
+
+  include if exists <local/fury-browser>
+}

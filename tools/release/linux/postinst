@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+# Older AppArmor has no `userns` rule and refuses the file; it also has no
+# restriction to lift, so the profile is installed only where it parses.
+if [ "$1" = configure ] && command -v apparmor_parser >/dev/null 2>&1; then
+  if apparmor_parser -Q -K /opt/fury/apparmor-profile >/dev/null 2>&1; then
+    install -m 644 /opt/fury/apparmor-profile /etc/apparmor.d/fury-browser
+    apparmor_parser -r /etc/apparmor.d/fury-browser 2>/dev/null ||
+      echo "fury-browser: the AppArmor profile will load at the next boot"
+  fi
+fi

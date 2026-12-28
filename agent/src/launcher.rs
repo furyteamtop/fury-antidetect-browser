@@ -24,6 +24,12 @@ pub enum LaunchError {
     Inconsistent(String),
     #[error("core binary not found at {0}")]
     CoreMissing(PathBuf),
+    #[cfg(target_os = "linux")]
+    #[error(
+        "Chromium does not run as root: its sandbox needs an ordinary user. \
+         Start fury-agent as one (adduser fury; su - fury)"
+    )]
+    Root,
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -563,6 +569,13 @@ pub fn spawn(spec: &LaunchSpec) -> Result<std::process::Child, LaunchError> {
     let core_binary = named.as_ref().map_or(spec.core_binary, |n| n.exe.as_path());
     #[cfg(not(target_os = "macos"))]
     let core_binary = spec.core_binary;
+
+    // Said here, because Chromium says it on its own stderr and exits, and what
+    // the Local API then reports is a browser that closed for no reason.
+    #[cfg(target_os = "linux")]
+    if std::os::unix::fs::MetadataExt::uid(&std::fs::metadata("/proc/self")?) == 0 {
+        return Err(LaunchError::Root);
+    }
 
     let mut cmd = std::process::Command::new(core_binary);
     cmd.args(build_args(spec)).stdin(Stdio::null());

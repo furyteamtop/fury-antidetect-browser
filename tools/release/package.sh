@@ -34,7 +34,7 @@ usage: package.sh [--core PATH] [--shell PATH] [--version V] [--out DIR]
 
   --core PATH     A signed Fury.app for the browser core. Produce one with
                   tools/release/sign-core.sh. On Linux, the build directory:
-                  core/src/out/linux-x64-lowmem.noindex.
+                  core/src/out/linux-x64.noindex.
   --shell PATH    The desktop application, from `npm run app:build`. Prefer the
                   installer that build produced — target/release/bundle/dmg/*.dmg
                   on macOS, bundle/nsis/*-setup.exe on Windows — which is copied

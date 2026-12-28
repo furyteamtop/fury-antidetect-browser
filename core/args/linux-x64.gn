@@ -1,7 +1,8 @@
 # GN args -- Linux x64, release.
 #
 # The Linux counterpart of windows-x64.gn. Links with ThinLTO: 32 GB RAM or
-# more, see build.sh. Not built yet; linux-x64-lowmem.gn is the first step.
+# more, see build.sh. Built on 28.12.2026 with 10 cores and 39 GB in 5 hours, 17
+# minutes of it the link at 14 GB. linux-x64-lowmem.gn is for smaller machines.
 target_os = "linux"
 target_cpu = "x64"
 
