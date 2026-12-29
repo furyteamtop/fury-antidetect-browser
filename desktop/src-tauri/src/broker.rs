@@ -190,7 +190,7 @@ async fn dispatch(app: &AppHandle, method: &str, params: Value) -> Result<Value,
 }
 
 /// Ids of the profiles the agent has open on this machine.
-async fn running_here() -> Vec<String> {
+pub(crate) async fn running_here() -> Vec<String> {
     crate::agent::call::<Value>("status", json!({}))
         .await
         .ok()

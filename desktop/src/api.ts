@@ -1485,8 +1485,9 @@ export const api = {
   importCookies: (
     id: string,
     cookies: unknown[],
+    origin?: Origin,
   ): Promise<{ imported: number; session_only: number; skipped: number }> =>
-    cmd("import_cookies", { id, cookies }),
+    cmd("import_cookies", { id, cookies, origin: origin ?? "local" }),
 
   /** Another anti-detect browser, through its API. The token is passed per
    *  call and kept nowhere; `base` overrides where a local API answers. */

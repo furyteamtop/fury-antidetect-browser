@@ -111,7 +111,7 @@ export function Cookies({
               setError(null);
               setNote(null);
               try {
-                const r = await api.importCookies(profile.id, parsed() ?? []);
+                const r = await api.importCookies(profile.id, parsed() ?? [], profile.origin);
                 setNote(
                   [
                     t("ck.imported", { n: r.imported }),

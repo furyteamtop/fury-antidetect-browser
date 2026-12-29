@@ -3991,12 +3991,29 @@ pub async fn export_cookies(id: String) -> R<serde_json::Value> {
 }
 
 #[tauri::command]
-pub async fn import_cookies(id: String, cookies: serde_json::Value) -> R<serde_json::Value> {
-    Ok(crate::agent::call(
-        "profile.cookies.import",
-        serde_json::json!({ "id": id, "cookies": cookies }),
-    )
-    .await?)
+pub async fn import_cookies(
+    state: State<'_, AppState>,
+    id: String,
+    cookies: serde_json::Value,
+    origin: Option<String>,
+) -> R<serde_json::Value> {
+    let params = serde_json::json!({ "id": id, "cookies": cookies });
+    // The agent opens a profile of this machine's by itself. A team profile it
+    // does not have ("no such profile"), so that one is opened here, under its
+    // lock, and closed through `stop`, which uploads the new cookies. One that
+    // is open here already is left to the agent, open as it is; asked of the
+    // agent, because a browser closed from its own window can leave its lock
+    // token behind in `state.locks`.
+    if local_for(&state, origin.as_deref()) || crate::broker::running_here().await.contains(&id) {
+        return Ok(crate::agent::call("profile.cookies.import", params).await?);
+    }
+    launch_for_assistant(&state, &id, Show { background: true, headless: false }).await?;
+    let written = crate::agent::call::<serde_json::Value>("profile.cookies.import", params).await;
+    let closed = stop(state, id, Some("team".into())).await;
+    let written = written?;
+    // Not uploaded is not written, as far as the team is concerned.
+    closed?;
+    Ok(written)
 }
 
 /// Another anti-detect browser's profiles, read through its API with the

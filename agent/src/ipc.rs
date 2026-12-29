@@ -4001,6 +4001,11 @@ impl Agent {
             // in 0.1 s, and the log could not say whether the time went on the
             // wire or on writing the profile to disk. Now it says.
             let fetch_started = std::time::Instant::now();
+            // The folder was deleted: what is recorded beside it, the
+            // extensions it had among them, describes a copy that is gone.
+            if !crate::unsynced::is_here(&profile.id) {
+                crate::unsynced::forget(&profile.id);
+            }
             let held = crate::unsynced::held(&profile.id);
             let fetched = srv.fetch_bundle(&profile.id, held).await?;
             let fetch_ms = fetch_started.elapsed().as_millis() as u64;
