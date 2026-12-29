@@ -15,7 +15,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { api, type Credential, type TotpCode } from "../api";
+import { api, type Credential, type Origin, type TotpCode } from "../api";
+import { parseCookieCell } from "../csv";
 import { useI18n } from "../i18n";
 
 function blank(profileId: string): Credential {
@@ -31,11 +32,12 @@ function blank(profileId: string): Credential {
   };
 }
 
-export function Logins({ profileId }: { profileId: string }) {
+export function Logins({ profileId, origin }: { profileId: string; origin?: Origin }) {
   const { t, say } = useI18n();
   const [rows, setRows] = useState<Credential[]>([]);
   const [editing, setEditing] = useState<Credential | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
@@ -52,10 +54,33 @@ export function Logins({ profileId }: { profileId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileId]);
 
-  const save = async (c: Credential) => {
+  const save = async (c: Credential, cookies: unknown[] | null) => {
     setBusy(true);
+    setError(null);
+    setNote(null);
     try {
-      await api.saveCredential(c);
+      const { id } = await api.saveCredential(c);
+      if (cookies) {
+        // The login is in by now. The form stays open on it if the cookies do
+        // not go in, holding the id, so a second try does not add it twice.
+        setEditing({ ...c, id: c.id || id });
+        await load();
+        try {
+          const r = await api.importCookies(profileId, cookies, origin);
+          setNote(
+            [
+              t("ck.imported", { n: r.imported }),
+              r.session_only > 0 ? t("ck.sessionOnly", { n: r.session_only }) : "",
+              r.skipped > 0 ? t("ck.skipped", { n: r.skipped }) : "",
+            ]
+              .filter(Boolean)
+              .join(" "),
+          );
+        } catch (e) {
+          setError(t("cred.cookiesFailed", { error: say(e) }));
+          return;
+        }
+      }
       setEditing(null);
       await load();
     } catch (e) {
@@ -85,6 +110,8 @@ export function Logins({ profileId }: { profileId: string }) {
           </button>
         </div>
       )}
+
+      {note && <p role="status">{note}</p>}
 
       {/* Said always, not only while the list is empty: the section was read
           as a view of the browser's own password manager that did not work. */}
@@ -238,10 +265,15 @@ function LoginForm({
   credential: Credential;
   busy: boolean;
   onCancel: () => void;
-  onSave: (c: Credential) => void;
+  onSave: (c: Credential, cookies: unknown[] | null) => void;
 }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<Credential>(credential);
+  // Not part of the login: they are written into the browser and kept nowhere
+  // else, so an existing login opens with this empty.
+  const [cookies, setCookies] = useState("");
+  const parsed = cookies.trim() ? parseCookieCell(cookies, draft.site, Math.floor(Date.now() / 1000)) : null;
+  const unread = cookies.trim() !== "" && parsed === null;
   const set = (k: keyof Credential, v: string) =>
     setDraft({ ...draft, [k]: v === "" && k !== "label" && k !== "site" && k !== "notes" ? null : v });
 
@@ -250,7 +282,7 @@ function LoginForm({
       className="loginForm"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave(draft);
+        if (!unread) onSave({ ...draft, id: credential.id }, parsed);
       }}
     >
       <label>
@@ -280,12 +312,25 @@ function LoginForm({
             code, and the link behind it. */}
         <span className="muted">{t("cred.totpHint")}</span>
       </label>
+      <label>
+        {t("ck.cookies")}
+        <textarea
+          value={cookies}
+          rows={3}
+          spellCheck={false}
+          style={{ fontFamily: "var(--mono)", fontSize: 12 }}
+          placeholder={'a=1; b=2  —  [{"name":"sid","value":"…","domain":".example.com"}]'}
+          onChange={(e) => setCookies(e.target.value)}
+        />
+        {unread && <span className="error">{t("cred.cookiesUnread")}</span>}
+        <span className="muted">{t("cred.cookiesHint")}</span>
+      </label>
       <div className="rowEnd">
         <button type="button" className="ghost" onClick={onCancel}>
           {t("ui.cancel")}
         </button>
-        <button type="submit" disabled={busy}>
-          {t("ui.save")}
+        <button type="submit" disabled={busy || unread}>
+          {busy && parsed ? t("ck.working") : t("ui.save")}
         </button>
       </div>
     </form>

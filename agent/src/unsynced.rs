@@ -59,8 +59,22 @@ pub fn mark(profile_id: &str, base_version: i32) {
     }
 }
 
+/// Is there a copy of the profile here at all? The records below lie beside
+/// the directory and outlive it. The directory alone does not answer it: a
+/// launch creates it before asking, and an extension added to a profile never
+/// opened here makes one with nothing else inside. What a browser has written
+/// does. A folder deleted by hand was taken for a copy already held, the
+/// profile opened empty, and closing it uploaded the empty one (29.12.2026).
+pub fn is_here(profile_id: &str) -> bool {
+    let dir = crate::paths::profile_dir(profile_id);
+    dir.join("Local State").is_file() || dir.join("Default").is_dir()
+}
+
 /// The server version the local copy grew from, if its last session is unsent.
 pub fn base(profile_id: &str) -> Option<i32> {
+    if !is_here(profile_id) {
+        return None;
+    }
     let bytes = std::fs::read(marker_path(profile_id)).ok()?;
     serde_json::from_slice::<Marker>(&bytes).ok().map(|m| m.base_version)
 }
@@ -71,7 +85,7 @@ pub fn clear(profile_id: &str) {
 }
 
 /// The profile no longer has a copy here to compare: it was moved off the
-/// team (take.rs). Both records go, so a profile of the same id opened here
+/// team (take.rs), or its folder was deleted. The records go, so a profile of the same id opened here
 /// later is downloaded whole rather than taken for one already held.
 pub fn forget(profile_id: &str) {
     clear(profile_id);
@@ -108,7 +122,7 @@ fn held_path(profile_id: &str) -> PathBuf {
 
 /// The server version this machine's copy of the profile is, if it has one.
 pub fn held(profile_id: &str) -> Option<i32> {
-    if !crate::paths::profile_dir(profile_id).is_dir() {
+    if !is_here(profile_id) {
         return None;
     }
     std::fs::read_to_string(held_path(profile_id)).ok()?.trim().parse().ok()
@@ -191,5 +205,30 @@ mod tests {
         // First session of a shared profile, never uploaded (base 0), and
         // somebody has uploaded since.
         assert_eq!(decide(Some(0), 1), Pull::SetAsideThenUnpack);
+    }
+
+    #[test]
+    fn a_deleted_folder_is_not_a_copy_already_held() {
+        let _guard = crate::ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let home = std::env::temp_dir().join(format!("fury-held-{}", std::process::id()));
+        // SAFETY: the lock above is held by every test that touches it.
+        unsafe { std::env::set_var("FURY_HOME", &home) };
+        let id = "01a2c066-4355-7c70-a21b-bd7e3afe5cc8";
+        let dir = crate::paths::profile_dir(id);
+        std::fs::create_dir_all(dir.join("Default")).unwrap();
+        std::fs::write(dir.join("Local State"), b"{}").unwrap();
+        record_held(id, 7);
+        mark(id, 7);
+        let before = (held(id), base(id));
+
+        // Deleted by hand, then made again by the launch, and by an extension.
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(crate::paths::extensions_dir(id).join("abc")).unwrap();
+        let after = (held(id), base(id));
+
+        unsafe { std::env::remove_var("FURY_HOME") };
+        std::fs::remove_dir_all(&home).ok();
+        assert_eq!(before, (Some(7), Some(7)));
+        assert_eq!(after, (None, None));
     }
 }
