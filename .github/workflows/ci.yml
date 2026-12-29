@@ -191,6 +191,11 @@ jobs:
           # check-commit-identity.py reads every commit. The default depth-1
           # checkout would give it one to read and it would pass on anything.
           fetch-depth: 0
+          # On a pull request the default is a merge commit GitHub makes for
+          # the run, authored by whoever opened it under an address GitHub
+          # picks. It is in nobody's history, and the check refused it. The
+          # branch itself is what is read; main is checked after the merge.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       # Every entry in the series has a file, and every file is in the series.
       # A listed-but-missing patch makes apply.sh fail hours into a build; a
